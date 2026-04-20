@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>JobGrid — Global Search</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,300;0,400;1,300&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #0a0a0f;
+  --surface: #111118;
+  --surface2: #18181f;
+  --border: #2a2a38;
+  --accent: #5b5bff;
+  --accent2: #ff5b8d;
+  --accent3: #5bffc8;
+  --text: #e8e8f0;
+  --muted: #6b6b80;
+  --dim: #3a3a50;
+  --radius: 12px;
+  --tap: 48px;
+}
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'DM Mono', monospace;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(91,91,255,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(91,91,255,0.025) 1px, transparent 1px);
+  background-size: 36px 36px;
+  pointer-events: none; z-index: 0;
+}
+
+.page {
+  position: relative; z-index: 1;
+  max-width: 720px; margin: 0 auto;
+  padding: 0 16px 110px;
+}
+
+header {
+  padding: 28px 0 22px;
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); margin-bottom: 24px;
+}
+.logo { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 22px; letter-spacing: -0.5px; }
+.logo em { color: var(--accent); font-style: normal; }
+
+.region-toggle {
+  display: flex; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 10px; padding: 3px; gap: 2px;
+}
+.rbtn {
+  font-family: 'DM Mono', monospace; font-size: 12px;
+  height: 36px; padding: 0 11px; border: none; border-radius: 8px;
+  cursor: pointer; background: transparent; color: var(--muted);
+  transition: all 0.18s; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+}
+.rbtn.on { background: var(--accent); color: #fff; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px 16px; margin-bottom: 12px;
+}
+
+.lbl {
+  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--muted); margin-bottom: 10px;
+  display: flex; align-items: center; gap: 8px;
+}
+.lbl::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+.field:last-child { margin-bottom: 0; }
+.flbl { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+
+input[type=text], input[type=number], select {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 0 14px; height: var(--tap);
+  font-family: 'DM Mono', monospace; font-size: 15px; color: var(--text);
+  outline: none; width: 100%;
+  transition: border-color 0.18s, box-shadow 0.18s;
+  -webkit-appearance: none; appearance: none;
+}
+input::placeholder { color: var(--dim); }
+input:focus, select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(91,91,255,0.12);
+}
+select {
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='7' viewBox='0 0 12 7'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%236b6b80' stroke-width='1.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 14px center;
+  background-color: var(--surface2); padding-right: 38px;
+}
+select option { background: #1a1a24; color: var(--text); }
+
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill {
+  font-family: 'DM Mono', monospace; font-size: 13px;
+  height: var(--tap); padding: 0 16px;
+  border: 1px solid var(--border); border-radius: 100px;
+  background: var(--surface2); color: var(--muted);
+  cursor: pointer; transition: all 0.18s;
+  display: flex; align-items: center; gap: 6px;
+  -webkit-tap-highlight-color: transparent; user-select: none;
+}
+.pill:active { transform: scale(0.95); }
+.pill.on-blue  { background: rgba(91,91,255,0.12); border-color: rgba(91,91,255,0.5); color: #9090ff; }
+.pill.on-green { background: rgba(91,255,200,0.08); border-color: rgba(91,255,200,0.35); color: var(--accent3); }
+.pill.on-pink  { background: rgba(255,91,141,0.08); border-color: rgba(255,91,141,0.35); color: var(--accent2); }
+
+.chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 16px; }
+.chip {
+  font-family: 'DM Mono', monospace; font-size: 12px;
+  height: 40px; padding: 0 14px;
+  border: 1px solid var(--border); border-radius: 8px;
+  background: transparent; color: var(--muted);
+  cursor: pointer; transition: all 0.15s;
+  -webkit-tap-highlight-color: transparent; user-select: none;
+}
+.chip:active { transform: scale(0.95); }
+.chip.on { background: rgba(91,91,255,0.1); border-color: rgba(91,91,255,0.4); color: #9898ff; }
+
+.kw-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.kw-row input { flex: 1; }
+.add-btn {
+  height: var(--tap); padding: 0 18px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 10px; font-family: 'DM Mono', monospace; font-size: 14px;
+  color: var(--muted); cursor: pointer; white-space: nowrap;
+  transition: all 0.18s; flex-shrink: 0; -webkit-tap-highlight-color: transparent;
+}
+.add-btn:hover, .add-btn:active { border-color: var(--accent); color: var(--accent); }
+
+.tags { display: flex; flex-wrap: wrap; gap: 7px; min-height: 4px; }
+.tag {
+  font-size: 12px; padding: 7px 11px;
+  background: rgba(91,91,255,0.1); border: 1px solid rgba(91,91,255,0.28);
+  border-radius: 6px; color: #9898ff;
+  display: flex; align-items: center; gap: 8px;
+  animation: pop 0.18s ease;
+}
+@keyframes pop { from { transform:scale(0.8);opacity:0; } to { transform:scale(1);opacity:1; } }
+.x { cursor:pointer; font-size:15px; opacity:0.5; line-height:1; padding:2px; transition:opacity 0.12s; }
+.x:hover { opacity:1; }
+
+.adv-toggle {
+  width: 100%; display: flex; align-items: center; justify-content: space-between;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 0 18px; height: 50px;
+  font-family: 'DM Mono', monospace; font-size: 13px; color: var(--muted);
+  cursor: pointer; transition: border-color 0.2s, color 0.2s;
+  -webkit-tap-highlight-color: transparent; margin-bottom: 0;
+}
+.adv-toggle:hover { border-color: rgba(91,91,255,0.4); color: var(--text); }
+.arr { transition: transform 0.25s; font-size: 11px; }
+.adv-toggle.open { border-color: var(--accent); color: var(--text); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.adv-toggle.open .arr { transform: rotate(180deg); }
+
+.adv-panel {
+  max-height: 0; overflow: hidden; transition: max-height 0.35s ease;
+  background: var(--surface); border: 1px solid var(--accent);
+  border-top: none; border-radius: 0 0 var(--radius) var(--radius);
+  margin-bottom: 12px;
+}
+.adv-panel.open { max-height: 900px; }
+.adv-inner { padding: 18px 16px; }
+
+.cta {
+  display: flex; gap: 10px; margin-top: 16px;
+  position: sticky; bottom: 16px; z-index: 20;
+}
+.clear-btn {
+  height: var(--tap); padding: 0 18px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; font-family: 'DM Mono', monospace; font-size: 13px;
+  color: var(--muted); cursor: pointer; transition: all 0.18s; flex-shrink: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+.clear-btn:hover { color: var(--text); }
+.search-btn {
+  flex: 1; height: var(--tap); background: var(--accent); border: none;
+  border-radius: 10px; font-family: 'Syne', sans-serif; font-weight: 700;
+  font-size: 15px; color: #fff; cursor: pointer; letter-spacing: 0.03em;
+  transition: all 0.2s; box-shadow: 0 4px 20px rgba(91,91,255,0.3);
+  -webkit-tap-highlight-color: transparent;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+}
+.search-btn:active { transform: scale(0.98); }
+.search-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+/* Spinner */
+.spinner {
+  width: 18px; height: 18px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff; border-radius: 50%;
+  animation: spin 0.7s linear infinite; display: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.results-wrap { display: none; margin-top: 32px; }
+.results-wrap.on { display: block; animation: up 0.3s ease; }
+@keyframes up { from { opacity:0; transform:translateY(14px); } to { opacity:1; transform:translateY(0); } }
+
+.res-hdr {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 14px; gap: 10px;
+}
+.res-count { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 17px; }
+.res-count em { color: var(--accent); font-style: normal; }
+
+.sort-sel { height: 38px; padding: 0 32px 0 12px; font-size: 12px; border-radius: 8px; width: auto; }
+
+/* Pagination */
+.pagination {
+  display: flex; align-items: center; justify-content: center;
+  gap: 8px; margin-top: 20px; padding-bottom: 8px;
+}
+.page-btn {
+  font-family: 'DM Mono', monospace; font-size: 13px;
+  height: 40px; padding: 0 16px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; color: var(--muted); cursor: pointer;
+  transition: all 0.15s; -webkit-tap-highlight-color: transparent;
+}
+.page-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+.page-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.page-info { font-size: 12px; color: var(--muted); }
+
+/* Job card */
+.jcard {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 16px; margin-bottom: 10px;
+  cursor: pointer; -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.2s;
+}
+.jcard:active { border-color: rgba(91,91,255,0.5); }
+
+.jcard-top { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }
+.jlogo {
+  width: 42px; height: 42px; border-radius: 9px;
+  background: var(--surface2); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'Syne', sans-serif; font-weight: 800; font-size: 14px;
+  color: var(--accent); flex-shrink: 0; overflow: hidden;
+}
+.jlogo img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
+.jmeta { flex: 1; min-width: 0; }
+.jregion {
+  font-size: 10px; letter-spacing: 0.1em; padding: 2px 7px;
+  border-radius: 4px; text-transform: uppercase; display: inline-block; margin-bottom: 5px;
+}
+.jregion.us { background:rgba(91,91,255,0.12); color:#9090ff; border:1px solid rgba(91,91,255,0.22); }
+.jregion.eu { background:rgba(255,91,141,0.1); color:#ff8db0; border:1px solid rgba(255,91,141,0.22); }
+.jtitle { font-family:'Syne',sans-serif; font-weight:600; font-size:15px; margin-bottom:2px; line-height:1.3; }
+.jcompany { font-size:12px; color:var(--muted); }
+
+.jmeta2 {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  margin-bottom: 11px; gap: 8px;
+}
+.jsalary { font-family:'Syne',sans-serif; font-weight:700; font-size:14px; color: var(--accent3); }
+.jloc { font-size:11px; color:var(--muted); text-align:right; flex-shrink:0; max-width:58%; }
+
+.jdesc {
+  font-size: 12px; color: var(--muted); line-height: 1.6;
+  margin-bottom: 12px;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+
+.jtags { display:flex; flex-wrap:wrap; gap:5px; }
+.jtag {
+  font-size:11px; padding:4px 9px; border-radius:5px;
+  background:var(--surface2); color:var(--muted); border:1px solid var(--border);
+}
+.jtag.live { background:rgba(91,255,200,0.07); color:var(--accent3); border-color:rgba(91,255,200,0.2); }
+
+.apply-row { display:flex; justify-content:flex-end; margin-top:13px; }
+.apply-btn {
+  font-family:'DM Mono',monospace; font-size:12px;
+  height:36px; padding:0 18px;
+  background:transparent; border:1px solid var(--border);
+  border-radius:8px; color:var(--muted); cursor:pointer;
+  transition:all 0.15s; -webkit-tap-highlight-color:transparent;
+  text-decoration: none; display: flex; align-items: center;
+}
+.apply-btn:hover, .apply-btn:active {
+  border-color:var(--accent); color:var(--accent); background:rgba(91,91,255,0.08);
+}
+
+/* Error / empty states */
+.state-msg {
+  text-align: center; padding: 44px 0 20px;
+  color: var(--muted); font-size: 13px; line-height: 1.8;
+}
+.state-msg.err { color: var(--accent2); }
+
+/* Live badge */
+.live-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--accent3); padding: 3px 8px;
+  background: rgba(91,255,200,0.07); border: 1px solid rgba(91,255,200,0.2);
+  border-radius: 4px;
+}
+.live-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--accent3);
+  animation: pulse 1.5s ease infinite;
+}
+@keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+
+@media (min-width: 580px) {
+  .page { padding: 0 24px 110px; }
+  .card { padding: 24px; }
+  .adv-inner { padding: 22px 24px; }
+  .logo { font-size: 26px; }
+}
+@media (max-width: 360px) {
+  .rbtn { padding: 0 8px; font-size: 11px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header>
+    <div class="logo">Job<em>Grid</em></div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <div class="live-badge"><div class="live-dot"></div>Live</div>
+      <div class="region-toggle">
+        <button class="rbtn on" onclick="setRegion('all',this)">All</button>
+        <button class="rbtn" onclick="setRegion('us',this)">🇺🇸 US</button>
+        <button class="rbtn" onclick="setRegion('eu',this)">🇪🇺 EU</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Role & Location -->
+  <div class="card">
+    <div class="lbl">Role & Location</div>
+    <div class="field">
+      <div class="flbl">Job Title / Keywords</div>
+      <input type="text" id="jobTitle" placeholder="e.g. Senior Product Designer" autocomplete="off">
+    </div>
+    <div class="field">
+      <div class="flbl">Location</div>
+      <input type="text" id="jobLocation" placeholder="City or leave blank for all" autocomplete="off">
+    </div>
+    <div class="lbl" style="margin-top:18px;">Work Mode</div>
+    <div class="pills">
+      <div class="pill" data-value="remote"   data-color="green" onclick="togglePill(this)">⚡ Remote</div>
+      <div class="pill" data-value="hybrid"   data-color="pink"  onclick="togglePill(this)">↔ Hybrid</div>
+      <div class="pill" data-value="office"   data-color="blue"  onclick="togglePill(this)">🏢 On-site</div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card">
+    <div class="lbl">Filters</div>
+    <div class="two-col" style="margin-bottom:12px;">
+      <div class="field">
+        <div class="flbl">Category</div>
+        <select id="category">
+          <option value="">Any</option>
+          <option value="it-jobs">IT / Tech</option>
+          <option value="engineering-jobs">Engineering</option>
+          <option value="accounting-finance-jobs">Finance</option>
+          <option value="healthcare-nursing-jobs">Healthcare</option>
+          <option value="sales-jobs">Sales</option>
+          <option value="marketing-jobs">Marketing</option>
+          <option value="legal-jobs">Legal</option>
+          <option value="hr-jobs">HR</option>
+          <option value="creative-design-jobs">Design</option>
+          <option value="scientific-qa-jobs">Science / QA</option>
+          <option value="logistics-warehouse-jobs">Logistics</option>
+          <option value="education-jobs">Education</option>
+        </select>
+      </div>
+      <div class="field">
+        <div class="flbl">Job Type</div>
+        <select id="jobType">
+          <option value="">Any</option>
+          <option value="full_time">Full-time</option>
+          <option value="part_time">Part-time</option>
+          <option value="contract">Contract</option>
+          <option value="permanent">Permanent</option>
+        </select>
+      </div>
+    </div>
+    <div class="lbl" style="margin-top:6px;">Salary Range</div>
+    <div class="field" style="margin-bottom:10px;">
+      <div class="flbl">Currency</div>
+      <select id="currency">
+        <option value="usd">USD ($)</option>
+        <option value="eur">EUR (€)</option>
+        <option value="gbp">GBP (£)</option>
+      </select>
+    </div>
+    <div class="two-col">
+      <div class="field">
+        <div class="flbl">Min / yr</div>
+        <input type="number" id="salaryMin" placeholder="e.g. 60000">
+      </div>
+      <div class="field">
+        <div class="flbl">Max / yr</div>
+        <input type="number" id="salaryMax" placeholder="e.g. 150000">
+      </div>
+    </div>
+  </div>
+
+  <!-- Keywords -->
+  <div class="card">
+    <div class="lbl">Extra Keywords</div>
+    <div class="kw-row">
+      <input type="text" id="kwInput" placeholder="React, Python, GDPR…" autocomplete="off">
+      <button class="add-btn" onclick="addKw()">+ Add</button>
+    </div>
+    <div class="tags" id="tagsList"></div>
+  </div>
+
+  <!-- Advanced (collapsible) -->
+  <button class="adv-toggle" id="advToggle" onclick="toggleAdv()">
+    <span>Advanced filters</span>
+    <span class="arr">▼</span>
+  </button>
+  <div class="adv-panel" id="advPanel">
+    <div class="adv-inner">
+      <div class="lbl">Seniority</div>
+      <div class="chips">
+        <button class="chip" onclick="toggleChip(this)">Intern</button>
+        <button class="chip" onclick="toggleChip(this)">Junior</button>
+        <button class="chip" onclick="toggleChip(this)">Mid-level</button>
+        <button class="chip" onclick="toggleChip(this)">Senior</button>
+        <button class="chip" onclick="toggleChip(this)">Lead</button>
+        <button class="chip" onclick="toggleChip(this)">Manager</button>
+        <button class="chip" onclick="toggleChip(this)">Director</button>
+        <button class="chip" onclick="toggleChip(this)">VP / C-Suite</button>
+      </div>
+      <div class="lbl">🇪🇺 EU Options</div>
+      <div class="chips">
+        <button class="chip" onclick="toggleChip(this)">Visa Sponsorship</button>
+        <button class="chip" onclick="toggleChip(this)">Relocation Package</button>
+        <button class="chip" onclick="toggleChip(this)">English-only Workplace</button>
+        <button class="chip" onclick="toggleChip(this)">Schengen Area</button>
+      </div>
+      <div class="lbl">🇺🇸 US Options</div>
+      <div class="chips">
+        <button class="chip" onclick="toggleChip(this)">H1-B Sponsorship</button>
+        <button class="chip" onclick="toggleChip(this)">Security Clearance</button>
+        <button class="chip" onclick="toggleChip(this)">401k / Benefits</button>
+        <button class="chip" onclick="toggleChip(this)">Equity / Options</button>
+      </div>
+      <div class="lbl">Posted Within</div>
+      <div class="chips" style="margin-bottom:0;">
+        <button class="chip on" data-days="0"  onclick="setDays(this)">Any time</button>
+        <button class="chip"    data-days="1"  onclick="setDays(this)">24h</button>
+        <button class="chip"    data-days="7"  onclick="setDays(this)">7 days</button>
+        <button class="chip"    data-days="30" onclick="setDays(this)">30 days</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CTA -->
+  <div class="cta">
+    <button class="clear-btn" onclick="clearAll()">Clear</button>
+    <button class="search-btn" id="searchBtn" onclick="runSearch(1)">
+      <span id="btnText">Search Jobs →</span>
+      <div class="spinner" id="spinner"></div>
+    </button>
+  </div>
+
+  <!-- Results -->
+  <div class="results-wrap" id="resultsWrap">
+    <div class="res-hdr">
+      <div class="res-count"><em id="resNum">0</em> jobs found</div>
+    </div>
+    <div id="jobCards"></div>
+    <div class="pagination" id="pagination"></div>
+  </div>
+
+</div>
+
+<script>
+const APP_ID  = 'a835c26e';
+const APP_KEY = '5fb52b651b9251419537e026ff2819b1';
+
+// Country codes for Adzuna
+const COUNTRY_CODES = {
+  us: ['us'],
+  eu: ['gb','de','fr','nl','at','be','ch','pl','it','es','se','no','dk','fi','pt','ru','za','in','au','ca','br','mx','sg','nz'],
+  all: ['us','gb','de','fr','nl','at','be','ch','pl','it','es']
+};
+
+let keywords = [];
+let region = 'all';
+let maxDays = 0;
+let currentPage = 1;
+let lastQuery = null;
+
+function setRegion(r, btn) {
+  region = r;
+  document.querySelectorAll('.rbtn').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+}
+
+function togglePill(el) {
+  const color = el.dataset.color;
+  const classes = ['on-blue','on-green','on-pink'];
+  const wasOn = classes.some(c => el.classList.contains(c));
+  el.classList.remove(...classes);
+  if (!wasOn) el.classList.add('on-' + color);
+}
+
+function toggleChip(el) { el.classList.toggle('on'); }
+
+function setDays(el) {
+  document.querySelectorAll('[data-days]').forEach(c => c.classList.remove('on'));
+  el.classList.add('on');
+  maxDays = parseInt(el.dataset.days);
+}
+
+function toggleAdv() {
+  document.getElementById('advToggle').classList.toggle('open');
+  document.getElementById('advPanel').classList.toggle('open');
+}
+
+function addKw() {
+  const inp = document.getElementById('kwInput');
+  const v = inp.value.trim();
+  if (!v || keywords.includes(v)) { inp.value = ''; return; }
+  keywords.push(v);
+  renderTags();
+  inp.value = '';
+  inp.focus();
+}
+document.getElementById('kwInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); addKw(); }
+});
+function removeKw(idx) { keywords.splice(idx, 1); renderTags(); }
+function renderTags() {
+  document.getElementById('tagsList').innerHTML = keywords.map((kw, i) =>
+    `<div class="tag">${kw}<span class="x" onclick="removeKw(${i})">×</span></div>`
+  ).join('');
+}
+
+function clearAll() {
+  ['jobTitle','jobLocation','salaryMin','salaryMax','category','jobType'].forEach(id => {
+    document.getElementById(id).value = '';
+  });
+  keywords = []; renderTags();
+  document.querySelectorAll('.pill').forEach(p => p.classList.remove('on-blue','on-green','on-pink'));
+  document.querySelectorAll('.chip').forEach(c => c.classList.remove('on'));
+  document.querySelector('[data-days="0"]').classList.add('on');
+  maxDays = 0;
+  document.getElementById('resultsWrap').classList.remove('on');
+}
+
+function setLoading(on) {
+  const btn = document.getElementById('searchBtn');
+  const txt = document.getElementById('btnText');
+  const spin = document.getElementById('spinner');
+  btn.disabled = on;
+  txt.style.display = on ? 'none' : 'block';
+  spin.style.display = on ? 'block' : 'none';
+}
+
+function formatSalary(job) {
+  if (job.salary_min || job.salary_max) {
+    const fmt = n => n >= 1000 ? Math.round(n/1000)+'k' : Math.round(n);
+    const min = job.salary_min ? fmt(job.salary_min) : null;
+    const max = job.salary_max ? fmt(job.salary_max) : null;
+    const sym = job.salary_currency_code === 'GBP' ? '£' : job.salary_currency_code === 'EUR' ? '€' : '$';
+    if (min && max) return `${sym}${min}–${sym}${max}`;
+    if (max) return `Up to ${sym}${max}`;
+    if (min) return `From ${sym}${min}`;
+  }
+  return 'Salary not listed';
+}
+
+function countryToRegion(cc) {
+  if (!cc) return 'us';
+  const euCodes = ['gb','de','fr','nl','at','be','ch','pl','it','es','se','no','dk','fi','pt','za','in','au','ca','br','mx','sg','nz','ru'];
+  return euCodes.includes(cc.toLowerCase()) ? 'eu' : 'us';
+}
+
+function countryFlag(cc) {
+  if (!cc) return '🇺🇸 US';
+  const map = { gb:'🇬🇧 UK', de:'🇩🇪 DE', fr:'🇫🇷 FR', nl:'🇳🇱 NL',
+                at:'🇦🇹 AT', be:'🇧🇪 BE', ch:'🇨🇭 CH', pl:'🇵🇱 PL',
+                it:'🇮🇹 IT', es:'🇪🇸 ES', se:'🇸🇪 SE', no:'🇳🇴 NO',
+                dk:'🇩🇰 DK', fi:'🇫🇮 FI', pt:'🇵🇹 PT', us:'🇺🇸 US' };
+  return map[cc.toLowerCase()] || cc.toUpperCase();
+}
+
+function initials(str) {
+  return str ? str.split(' ').slice(0,2).map(w=>w[0]).join('').toUpperCase() : '?';
+}
+
+async function fetchCountry(cc, what, where, page, params) {
+  let url = `https://api.adzuna.com/v1/api/jobs/${cc}/search/${page}?app_id=${APP_ID}&app_key=${APP_KEY}&results_per_page=5&content-type=application/json`;
+  if (what) url += `&what=${encodeURIComponent(what)}`;
+  if (where) url += `&where=${encodeURIComponent(where)}`;
+  if (params.category) url += `&category=${params.category}`;
+  if (params.contractType) url += `&contract_type=${params.contractType}`;
+  if (params.salaryMin) url += `&salary_min=${params.salaryMin}`;
+  if (params.salaryMax) url += `&salary_max=${params.salaryMax}`;
+  if (params.maxDays > 0) url += `&max_days_old=${params.maxDays}`;
+  const res = await fetch(url);
+  if (!res.ok) return { results: [], count: 0 };
+  const data = await res.json();
+  return { results: data.results || [], count: data.count || 0, cc };
+}
+
+async function runSearch(page = 1) {
+  currentPage = page;
+  const what = [
+    document.getElementById('jobTitle').value.trim(),
+    ...keywords
+  ].filter(Boolean).join(' ');
+  const where    = document.getElementById('jobLocation').value.trim();
+  const category = document.getElementById('category').value;
+  const jobType  = document.getElementById('jobType').value;
+  const salMin   = document.getElementById('salaryMin').value;
+  const salMax   = document.getElementById('salaryMax').value;
+
+  const params = {
+    category,
+    contractType: jobType,
+    salaryMin: salMin,
+    salaryMax: salMax,
+    maxDays
+  };
+
+  lastQuery = { what, where, params };
+
+  setLoading(true);
+  document.getElementById('resultsWrap').classList.remove('on');
+
+  try {
+    const countries = COUNTRY_CODES[region];
+    // Pick up to 3 countries to keep it fast
+    const toFetch = countries.slice(0, region === 'all' ? 4 : region === 'eu' ? 5 : 2);
+    const fetches = toFetch.map(cc => fetchCountry(cc, what, where, page, params));
+    const responses = await Promise.allSettled(fetches);
+
+    let allJobs = [];
+    let totalCount = 0;
+
+    responses.forEach(r => {
+      if (r.status === 'fulfilled' && r.value.results) {
+        r.value.results.forEach(job => {
+          job._cc = r.value.cc;
+        });
+        allJobs = allJobs.concat(r.value.results);
+        totalCount += r.value.count;
+      }
+    });
+
+    // Deduplicate by title+company
+    const seen = new Set();
+    allJobs = allJobs.filter(j => {
+      const key = (j.title + j.company?.display_name).toLowerCase().replace(/\s/g,'');
+      if (seen.has(key)) return false;
+      seen.add(key); return true;
+    });
+
+    renderResults(allJobs, totalCount, page);
+  } catch(err) {
+    document.getElementById('jobCards').innerHTML = `<div class="state-msg err">Something went wrong: ${err.message}<br>Please try again.</div>`;
+    document.getElementById('resultsWrap').classList.add('on');
+  } finally {
+    setLoading(false);
+  }
+}
+
+function renderResults(jobs, total, page) {
+  document.getElementById('resNum').textContent = total.toLocaleString();
+
+  if (!jobs.length) {
+    document.getElementById('jobCards').innerHTML = `<div class="state-msg">No jobs found.<br>Try different keywords or a broader location.</div>`;
+    document.getElementById('pagination').innerHTML = '';
+    document.getElementById('resultsWrap').classList.add('on');
+    return;
+  }
+
+  document.getElementById('jobCards').innerHTML = jobs.map(job => {
+    const reg = countryToRegion(job._cc);
+    const sal = formatSalary(job);
+    const loc = [job.location?.display_name, job._cc?.toUpperCase()].filter(Boolean).join(' · ');
+    const desc = job.description ? job.description.replace(/<[^>]*>/g,'').slice(0, 120) + '…' : '';
+    const ini = initials(job.company?.display_name || '?');
+    const logoUrl = job.company?.homepage_display_url
+      ? `https://logo.clearbit.com/${job.company.homepage_display_url}`
+      : null;
+
+    return `
+    <div class="jcard" onclick="window.open('${job.redirect_url}','_blank')">
+      <div class="jcard-top">
+        <div class="jlogo">
+          ${logoUrl ? `<img src="${logoUrl}" onerror="this.parentElement.textContent='${ini}'" alt="">` : ini}
+        </div>
+        <div class="jmeta">
+          <div class="jregion ${reg}">${countryFlag(job._cc)}</div>
+          <div class="jtitle">${job.title || 'Untitled'}</div>
+          <div class="jcompany">${job.company?.display_name || 'Company'}</div>
+        </div>
+      </div>
+      ${desc ? `<div class="jdesc">${desc}</div>` : ''}
+      <div class="jmeta2">
+        <div class="jsalary">${sal}</div>
+        <div class="jloc">${loc}</div>
+      </div>
+      <div class="jtags">
+        ${job.contract_type ? `<div class="jtag live">${job.contract_type}</div>` : ''}
+        ${job.category?.label ? `<div class="jtag">${job.category.label}</div>` : ''}
+        ${job.created ? `<div class="jtag">${timeAgo(job.created)}</div>` : ''}
+      </div>
+      <div class="apply-row">
+        <a class="apply-btn" href="${job.redirect_url}" target="_blank" onclick="event.stopPropagation()">Apply →</a>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Pagination
+  const totalPages = Math.ceil(Math.min(total, 50) / 5);
+  if (totalPages > 1) {
+    document.getElementById('pagination').innerHTML = `
+      <button class="page-btn" onclick="runSearch(${page-1})" ${page<=1?'disabled':''}>← Prev</button>
+      <span class="page-info">Page ${page} of ${totalPages}</span>
+      <button class="page-btn" onclick="runSearch(${page+1})" ${page>=totalPages?'disabled':''}>Next →</button>
+    `;
+  } else {
+    document.getElementById('pagination').innerHTML = '';
+  }
+
+  document.getElementById('resultsWrap').classList.add('on');
+  setTimeout(() => document.getElementById('resultsWrap').scrollIntoView({ behavior:'smooth', block:'start' }), 80);
+}
+
+function timeAgo(dateStr) {
+  const d = new Date(dateStr);
+  const diff = Math.floor((Date.now() - d) / 86400000);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return '1d ago';
+  if (diff < 7) return `${diff}d ago`;
+  if (diff < 30) return `${Math.floor(diff/7)}w ago`;
+  return `${Math.floor(diff/30)}mo ago`;
+}
+</script>
+</body>
+</html>
