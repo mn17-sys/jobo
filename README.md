@@ -51,7 +51,8 @@ Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`
 
 ## Twitch chat
 
-The `chat-downloader` library currently fails on Twitch VODs. Download chat with
+Twitch chat now downloads automatically: the bot installs TwitchDownloaderCLI into
+`~/.autoclipper/bin` on first use. To download it yourself instead, use
 [TwitchDownloaderCLI](https://github.com/lay295/TwitchDownloader) and pass it in:
 
 ```bash

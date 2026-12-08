@@ -271,9 +271,15 @@ def main(argv=None):
         from .chat import load_chat_file
         msgs = load_chat_file(args.chat_file)
         log(f"loaded {len(msgs):,} chat messages from {args.chat_file}")
-    elif use_chat and url and "twitch.tv" in url:
-        log("Twitch chat: auto-download is unsupported; pass --chat-file from TwitchDownloaderCLI "
-            "for chat-based detection. Using audio only.")
+    elif use_chat and url and "twitch.tv/videos/" in url:
+        from . import tdl
+        spans = ranges if not whole else [(None, None)]
+        log("downloading Twitch chat...")
+        try:
+            msgs = tdl.download_chat(url, spans, work, log)
+            log(f"{len(msgs):,} chat messages")
+        except Exception as e:
+            log(f"Twitch chat unavailable ({e}); using audio only")
     elif use_chat and url:
         from . import chat as chatmod
         log("downloading chat replay (can take a few minutes on long VODs)...")

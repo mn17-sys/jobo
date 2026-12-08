@@ -109,7 +109,7 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 - **Captions:** add `--captions` for word-by-word captions just under the facecam.
 - **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
   (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
-  highest. Override with `--emotes LOL,GIGACHAD,KEKW`. This needs chat (`--chat-file` on Twitch).
+  highest. Override with `--emotes LOL,GIGACHAD,KEKW`. Twitch chat downloads automatically.
 
 ## 3. Common recipes
 
