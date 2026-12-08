@@ -106,7 +106,11 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 - **Layout:** streamer facecam in the top third, gameplay in the bottom two-thirds, 1080×1920.
   The facecam is found automatically (the right-most cam if there are several) and remembered
   per streamer. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`.
-- **Captions:** add `--captions` for word-by-word captions just under the facecam.
+- **Captions:** word-by-word captions sit directly under the facecam. The streamer is in white.
+  If a second person talks (duo partner, guest, someone on call), their words are in a soft
+  light blue. The streamer's voice is remembered per streamer. Turn captions off with
+  `--no-captions`, keep everything white with `--no-speakers`, or pick another color for the
+  second voice with `--second-voice-color 9DB8D9` (hex RGB).
 - **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
   (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
   highest. Override with `--emotes LOL,GIGACHAD,KEKW`. Twitch chat downloads automatically.
@@ -121,7 +125,8 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Only keep strong moments | `--threshold 5` (default: no cutoff) |
 | Scan just part of a long stream | `--range 2:00:00-4:30:00` |
 | Rank from chat alone, without downloading video | `--chat-only` |
-| Burn in TikTok-style captions | `--captions` |
+| Turn off captions (on by default) | `--no-captions` |
+| All captions white, even for a second voice | `--no-speakers` |
 | Have Claude rank clips and write titles | `--ai` (see section 5) |
 | Keep the video wide (16:9) | `--no-vertical` |
 | Crop to the middle instead of a blurred background | `--layout crop` |
@@ -129,9 +134,9 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Give clips more lead-up | `--pre 15` (seconds before the peak, default 12) |
 | Make clips shorter or longer | `--min-len 10 --max-len 30` (default 15–20) |
 
-Example: the best 5 W moments from hours 2–4, with captions:
+Example: the best 5 W moments from hours 2–4:
 ```
-python -m autoclipper https://www.twitch.tv/videos/2951279204 --chat-file chat.json --only-w --top 5 --range 2:00:00-4:00:00 --captions
+python -m autoclipper https://www.twitch.tv/videos/2951279204 --chat-file chat.json --only-w --top 5 --range 2:00:00-4:00:00
 ```
 
 ---
@@ -152,8 +157,9 @@ a strong spike. `clips/highlights.json` has all the details for every clip.
 
 ## 5. Optional extras
 
-**Captions (`--captions`)** use Whisper speech-to-text, which runs on your computer. The first
-run downloads a model of about 500 MB. Use `--whisper medium` for better accuracy, or
+**Captions** (on by default) use Whisper speech-to-text, which runs on your computer. The first
+run downloads a model of about 500 MB, plus a 26 MB voice model that tells the streamer apart
+from a second speaker. Use `--whisper medium` for better accuracy, or
 `--whisper base` for speed.
 
 **AI ranking (`--ai`)** sends each candidate's transcript and chat to Claude. Claude scores it

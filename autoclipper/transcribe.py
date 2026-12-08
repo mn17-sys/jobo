@@ -13,8 +13,10 @@ def _model(size: str):
     return WhisperModel(size, device="cpu", compute_type="int8")
 
 
-def transcribe_window(wav: Path, start: float, end: float, workdir: Path, size="small"):
-    """Return list of (start, end, text) in VOD time, plus word timings for captions."""
+def transcribe_window(wav: Path, start: float, end: float, workdir: Path, size="small",
+                      voices: bool = False):
+    """Return (segments, words, fingerprints): segments and words are (start, end, text) in
+    `wav` time; fingerprints is one voice embedding per word if voices=True, else None."""
     piece = workdir / f"tx_{int(start)}_{int(end)}.wav"
     run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{start}", "-to", f"{end}",
          "-i", str(wav), "-ac", "1", "-ar", "16000", str(piece)])
@@ -29,4 +31,8 @@ def transcribe_window(wav: Path, start: float, end: float, workdir: Path, size="
         for w in s.words or []:
             words.append((start + w.start, start + w.end, w.word.strip()))
     piece.unlink(missing_ok=True)
-    return segs, words
+    embs = None
+    if voices:
+        from . import speakers
+        embs = speakers.word_embeddings(samples, words, start)
+    return segs, words, embs

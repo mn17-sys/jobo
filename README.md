@@ -38,7 +38,8 @@ python -m autoclipper https://www.twitch.tv/videos/123456789               # 8 v
 python -m autoclipper URL --analyze-only                                   # timestamps only
 python -m autoclipper URL --only-w                                         # only W-spam moments
 python -m autoclipper URL --w-weight 3                                     # favor W spam more
-python -m autoclipper URL --ai --captions --top 5                          # AI-ranked, titled, captioned
+python -m autoclipper URL --ai --top 5                                     # AI-ranked and titled
+python -m autoclipper URL --no-captions                                    # skip captions
 python -m autoclipper ./vod.mp4 --chat-file chat.json --no-vertical        # local file
 python -m autoclipper URL --layout crop                                    # center crop instead of blur bg
 ```
@@ -48,6 +49,9 @@ transcript and AI title/reason.
 
 Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`,
 `--min-gap`, `--chat-delay`, `--whisper medium` for better captions.
+
+Captions are on by default, directly under the facecam: the streamer in white, a second voice
+(duo partner, guest, call) in soft light blue (`--second-voice-color`, `--no-speakers`).
 
 ## Twitch chat
 

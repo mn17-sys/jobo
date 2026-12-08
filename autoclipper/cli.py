@@ -6,7 +6,7 @@ autoclipper  —  find funny / hype moments in a stream VOD and cut them into sh
   python -m autoclipper "jasontheween 12/7/26"            # the whole stream
   python -m autoclipper "jasontheween fortnite 12/7/26 5" # 5 clips
   python -m autoclipper ./my_vod.mp4 --top 5 --no-vertical
-  python -m autoclipper URL --ai --captions          # Whisper + Claude reranking & titles
+  python -m autoclipper URL --ai                     # Claude reranking & titles
   python -m autoclipper URL --analyze-only           # just print timestamps, cut nothing
   python -m autoclipper URL --only-w                 # only moments where chat spams W
 """
@@ -58,7 +58,14 @@ def parse_args(argv=None):
                    "chatdownload file, or a list of {t, msg}")
     p.add_argument("--ai", action="store_true", help="rerank + title clips with Claude (needs API key)")
     p.add_argument("--model", default="claude-opus-5-5", help="Claude model for --ai")
-    p.add_argument("--captions", action="store_true", help="burn in word-by-word captions (Whisper)")
+    p.add_argument("--captions", action="store_true", default=True,
+                   help="burn in word-by-word captions under the facecam (default: on)")
+    p.add_argument("--no-captions", dest="captions", action="store_false", help="no captions")
+    p.add_argument("--no-speakers", action="store_true",
+                   help="don't color a second voice differently (all captions white)")
+    p.add_argument("--second-voice-color", default="8FC3E3",
+                   help="caption color (hex RGB) for a second voice: duo partner, guest, call "
+                        "(default 8FC3E3, a soft light blue; the streamer is always white)")
     p.add_argument("--whisper", default="small", help="faster-whisper model size (tiny/base/small/medium/large-v3)")
     p.add_argument("--no-vertical", action="store_true", help="keep 16:9 instead of 9:16")
     p.add_argument("--layout", choices=["facecam", "blur", "crop"], default="facecam",
@@ -197,10 +204,13 @@ def main(argv=None):
     args = parse_args(argv)
     if args.chat_only:
         args.analyze_only = True
-        if args.ai or args.captions:
-            sys.exit("error: --ai/--captions need audio; drop --chat-only")
+        if args.ai:
+            sys.exit("error: --ai needs audio; drop --chat-only")
+        args.captions = False
     else:
         need("ffmpeg"); need("ffprobe")
+    if args.analyze_only:
+        args.captions = False  # nothing is rendered, so don't spend time transcribing for captions
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix="autoclip_", dir=out_dir if args.keep_work else None))
@@ -357,6 +367,13 @@ def main(argv=None):
 
     # 4. transcripts + AI rerank -------------------------------------------
     words_by_moment = {}
+    voices = {}  # id(moment) -> per-word voice fingerprints, for coloring a second speaker
+    want_voices = args.captions and not args.no_speakers
+    if want_voices:
+        from . import speakers
+        if not speakers.available():
+            log("speaker model unavailable; all captions will be white")
+            want_voices = False
     if args.ai or args.captions:
         from . import transcribe
         for i, m in enumerate(moments):
@@ -364,11 +381,26 @@ def main(argv=None):
             wav, off = next(((w, o) for w, o, l in pieces if o <= m.peak < o + len(l)), (None, 0))
             if wav is None:
                 continue
-            segs, words = transcribe.transcribe_window(wav, m.start - off, m.end - off, work, args.whisper)
+            segs, words, embs = transcribe.transcribe_window(wav, m.start - off, m.end - off, work,
+                                                             args.whisper, voices=want_voices)
             segs = [(a + off, b + off, t) for a, b, t in segs]
             words = [(a + off, b + off, t) for a, b, t in words]
             m.transcript = " ".join(t for _, _, t in segs)
             words_by_moment[id(m)] = (segs, words)
+            if embs is not None:
+                voices[id(m)] = embs
+        if voices:
+            ids = list(voices)
+            per_clip = [voices[k] for k in ids]
+            ref = speakers.streamer_voice(per_clip, speakers.load_profile(streamer))
+            labels = [speakers.label_clip(e, ref) for e in per_clip]
+            for k, ls in zip(ids, labels):
+                segs, words = words_by_moment[k]
+                words_by_moment[k] = (segs, [(*w, l) for w, l in zip(words, ls)])
+            n2 = sum(1 for ls in labels if speakers.OTHER in ls)
+            if n2:
+                log(f"second voice heard in {n2}/{len(ids)} clips (captioned in light blue)")
+            speakers.save_profile(streamer, per_clip, labels)
     if args.ai:
         from .llm import Judge
         from .chat import top_messages
@@ -421,7 +453,7 @@ def main(argv=None):
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
                                          work / f"cap_{i}.ass", not args.no_vertical,
-                                         seam=cam is not None)
+                                         seam=cam is not None, other_color=args.second_voice_color)
         if local:
             src, offset = local, 0.0
         else:
