@@ -24,10 +24,11 @@ class Moment:
 
 
 def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_wspam=1.5,
-                baseline=180):
+                w_target=2.5, baseline=180):
     """
     loud_db : per-second dB array
-    chat    : optional (rate, funny, hype, wspam) per-second arrays
+    chat    : optional (rate, funny, hype, wspam, target) per-second arrays; `target` is the
+              streamer's own top clip-farming emotes and is the strongest signal
     w_wspam : extra weight for chat spamming "W" (0 disables)
     chat_delay : chat reacts a few seconds after the moment, so shift it earlier.
     """
@@ -37,11 +38,12 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
     total = w_audio * smooth(a, 3)
 
     if chat is not None:
-        rate, funny, hype, wspam = (np.roll(x[:n], -chat_delay) for x in chat)
-        for x in (rate, funny, hype, wspam):
+        rate, funny, hype, wspam, target = (np.roll(x[:n], -chat_delay) for x in chat)
+        for x in (rate, funny, hype, wspam, target):
             x[-chat_delay:] = 0
         # sum chat over a short window: a reaction is a burst, not a single second
-        rate_w, funny_w, hype_w, w_w = (smooth(x, 5) * 5 for x in (rate, funny, hype, wspam))
+        rate_w, funny_w, hype_w, w_w, t_w = (smooth(x, 5) * 5
+                                             for x in (rate, funny, hype, wspam, target))
         c = robust_z(rate_w, baseline) + 0.7 * robust_z(funny_w + hype_w, baseline)
         # W spam: both "how many Ws vs normal" and "what share of chat is Ws right now"
         # (the share keeps small chats working, where 6 Ws in 5s is already a W moment).
@@ -49,6 +51,10 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
         w_sig = robust_z(w_w, baseline) + 4 * w_share
         parts.update(chat=c, funny=funny_w, hype=hype_w, wspam=w_w, w_share=w_share)
         total = total + w_chat * smooth(c, 3) + w_wspam * smooth(w_sig, 3)
+        if target.any():
+            t_sig = robust_z(t_w, baseline)
+            parts["target"] = t_w
+            total = total + w_target * smooth(t_sig, 3)
 
     return smooth(total, 5), parts
 

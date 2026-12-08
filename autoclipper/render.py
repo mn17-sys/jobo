@@ -9,10 +9,15 @@ def _ass_time(t: float) -> str:
     return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
 
 
-def write_captions(words, clip_start, clip_end, path: Path, vertical: bool):
-    """Short-form style captions: 2-4 words at a time, big and centered-low."""
+CAM_H = 640  # facecam layout: top third of 1920
+
+
+def write_captions(words, clip_start, clip_end, path: Path, vertical: bool, seam: bool = False):
+    """Short-form style captions: 2-3 words at a time, big. seam=True puts them right
+    under the facecam (the usual spot for facecam-on-top shorts); else centered-low."""
     w, h = (1080, 1920) if vertical else (1920, 1080)
     size = 78 if vertical else 64
+    align, margin = (8, CAM_H + 60) if (vertical and seam) else (2, int(h * 0.22))
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
@@ -20,7 +25,7 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginV
-Style: Cap,Arial Black,{size},&H00FFFFFF,&H00000000,&H64000000,1,1,6,2,2,{int(h * 0.22)}
+Style: Cap,Arial Black,{size},&H00FFFFFF,&H00000000,&H64000000,1,1,6,2,{align},{margin}
 
 [Events]
 Format: Layer, Start, End, Style, Text
@@ -43,25 +48,40 @@ Format: Layer, Start, End, Style, Text
     return path
 
 
+def layout_filter(layout: str, vertical: bool, cam=None) -> str:
+    """ffmpeg filter_complex producing [v]."""
+    if vertical and layout == "facecam" and cam:
+        x, y, w, h = cam
+        game_h = 1920 - CAM_H
+        return (f"[0:v]split=2[a][b];"
+                # top third: the facecam box, filled edge to edge
+                f"[a]crop=iw*{w}:ih*{h}:iw*{x}:ih*{y},"
+                f"scale=1080:{CAM_H}:force_original_aspect_ratio=increase,crop=1080:{CAM_H}[cam];"
+                # bottom two thirds: center of the gameplay
+                f"[b]crop=ih*1080/{game_h}:ih:(iw-ih*1080/{game_h})/2:0,scale=1080:{game_h}[game];"
+                f"[cam][game]vstack=inputs=2[v]")
+    if vertical and layout == "crop":
+        return "[0:v]crop=ih*9/16:ih,scale=1080:1920[v]"
+    if vertical:  # "blur", or facecam with no cam found
+        return ("[0:v]split=2[a][b];"
+                "[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bg];"
+                "[b]scale=1080:-2[fg];"
+                "[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
+    return "[0:v]scale=-2:1080[v]"
+
+
 def render(src: Path, out: Path, start: float, end: float, *, vertical=True,
-           layout="blur", captions: Path | None = None, src_offset: float = 0.0):
+           layout="facecam", cam=None, captions: Path | None = None, src_offset: float = 0.0):
     """
     src_offset: VOD time at which `src` begins (non-zero when src is a downloaded section).
-    layout: "blur"  -> full gameplay centered over a blurred, zoomed copy (safe default)
-            "crop"  -> center-crop to 9:16 (good for just-chatting / facecam-centered streams)
+    layout: "facecam" -> streamer cam in the top third, gameplay below (needs cam box)
+            "blur"    -> full gameplay centered over a blurred, zoomed copy
+            "crop"    -> center-crop to 9:16 (good for just-chatting)
+    cam: facecam box as fractions of the frame (x, y, w, h)
     """
     ss = max(0.0, start - src_offset)
     dur = end - start
-    if vertical and layout == "crop":
-        vf = "crop=ih*9/16:ih,scale=1080:1920"
-        fc = f"[0:v]{vf}[v]"
-    elif vertical:
-        fc = ("[0:v]split=2[a][b];"
-              "[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:2[bg];"
-              "[b]scale=1080:-2[fg];"
-              "[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
-    else:
-        fc = "[0:v]scale=-2:1080[v]"
+    fc = layout_filter(layout, vertical, cam)
     if captions:
         esc = str(captions).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
         fc = fc[:-3] + f"[pre];[pre]subtitles='{esc}'[v]"

@@ -64,10 +64,27 @@ def fetch_chat(url: str, max_messages: int | None = None, start=None, end=None,
     return msgs
 
 
-def chat_series(msgs: list[dict], n_seconds: int):
-    """Per-second arrays: total rate, funny-emote rate, hype-emote rate, W-spam rate."""
+RANK_WEIGHTS = [1.0, 0.75, 0.55, 0.45]
+
+
+def _target_matcher(targets):
+    """targets: emote names, most important first -> fn(msg) -> weighted hit score."""
+    pats = [(re.compile(r"(?<![\w])" + re.escape(e) + r"(?![\w])",
+                        0 if any(c.isupper() for c in e[1:]) and not e.isupper() else re.I),
+             RANK_WEIGHTS[min(i, len(RANK_WEIGHTS) - 1)]) for i, e in enumerate(targets)]
+
+    def score(msg):
+        return sum(w for p, w in pats if p.search(msg))
+    return score
+
+
+def chat_series(msgs: list[dict], n_seconds: int, targets=None):
+    """Per-second arrays: total rate, funny-emote rate, hype-emote rate, W-spam rate,
+    and (if targets given) the streamer's own clip-farming emotes, weighted by rank."""
     rate = np.zeros(n_seconds)
     wspam = np.zeros(n_seconds)
+    target = np.zeros(n_seconds)
+    tscore = _target_matcher(targets) if targets else None
     funny = np.zeros(n_seconds)
     hype = np.zeros(n_seconds)
     for m in msgs:
@@ -77,7 +94,9 @@ def chat_series(msgs: list[dict], n_seconds: int):
             funny[s] += min(_hits(m["msg"], FUNNY), 2)
             hype[s] += min(_hits(m["msg"], HYPE), 2)
             wspam[s] += is_w_spam(m["msg"])
-    return rate, funny, hype, wspam
+            if tscore:
+                target[s] += tscore(m["msg"])
+    return rate, funny, hype, wspam, target
 
 
 def top_messages(msgs: list[dict], start: float, end: float, k: int = 15) -> list[str]:
@@ -101,3 +120,17 @@ def load_chat_file(path) -> list[dict]:
             out.append({"t": float(c.get("content_offset_seconds", 0)), "msg": body or ""})
         return out
     return [{"t": float(m["t"]), "msg": m.get("msg", "")} for m in data]
+
+
+def top_target(msgs, start, end, targets):
+    """Which of the streamer's emotes chat used most in [start, end]."""
+    if not targets:
+        return None
+    counts = Counter()
+    pats = {e: re.compile(r"(?<![\w])" + re.escape(e) + r"(?![\w])", re.I) for e in targets}
+    for m in msgs:
+        if start <= m["t"] <= end:
+            for e, p in pats.items():
+                if p.search(m["msg"]):
+                    counts[e] += 1
+    return counts.most_common(1)[0][0] if counts else None

@@ -45,6 +45,10 @@ def parse_args(argv=None):
     p.add_argument("--chat", choices=["auto", "on", "off"], default="auto",
                    help="use the VOD's chat replay as a signal (default: auto for URLs)")
     p.add_argument("--chat-delay", type=int, default=6, help="seconds chat lags the action")
+    p.add_argument("--emotes", help="override the streamer's clip emotes, most important first, "
+                   "e.g. LOL,GIGACHAD,KEKW (default: researched from StreamElements)")
+    p.add_argument("--no-emote-research", action="store_true",
+                   help="don't look up the streamer's emotes")
     p.add_argument("--w-weight", type=float, default=1.5,
                    help="how much chat spamming W boosts a moment (0 = ignore)")
     p.add_argument("--only-w", action="store_true",
@@ -57,7 +61,13 @@ def parse_args(argv=None):
     p.add_argument("--captions", action="store_true", help="burn in word-by-word captions (Whisper)")
     p.add_argument("--whisper", default="small", help="faster-whisper model size (tiny/base/small/medium/large-v3)")
     p.add_argument("--no-vertical", action="store_true", help="keep 16:9 instead of 9:16")
-    p.add_argument("--layout", choices=["blur", "crop"], default="blur", help="9:16 layout")
+    p.add_argument("--layout", choices=["facecam", "blur", "crop"], default="facecam",
+                   help="9:16 layout (default facecam: streamer cam in the top third, gameplay below)")
+    p.add_argument("--cam", help="facecam box as fractions of the frame x,y,w,h "
+                   "(default: auto-detect, remembered per streamer)")
+    p.add_argument("--cam-side", choices=["right", "left"], default="right",
+                   help="which facecam to use if the stream shows several (default right)")
+    p.add_argument("--redetect-cam", action="store_true", help="ignore the remembered facecam box")
     p.add_argument("--max-height", type=int, default=1080, help="max source resolution to download")
     p.add_argument("--full-download", action="store_true",
                    help="download the whole VOD instead of only the clip sections")
@@ -117,6 +127,72 @@ def write_review(path, title, streamer, url, moments, msgs, chat_delay):
     path.write_text("\n".join(out), encoding="utf-8")
 
 
+def sample_frames(url, local, info, times, work, max_height):
+    """Grab one still per time (VOD seconds) as BGR arrays."""
+    import cv2
+    from . import download, hls
+    from .util import run
+    frames = []
+    fmt = hls.pick_format(info, audio_only=False, max_height=max_height) if url and info else None
+    for k, t in enumerate(times):
+        png = work / f"cam_{k}.png"
+        try:
+            if local is not None:
+                run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{t:.1f}", "-i", str(local),
+                     "-frames:v", "1", str(png)])
+            elif fmt:
+                ts = work / f"cam_{k}.ts"
+                off = hls.download_range(fmt["url"], ts, t, t + 1)
+                run(["ffmpeg", "-y", "-loglevel", "error", "-ss", f"{max(0, t - off):.1f}",
+                     "-i", str(ts), "-frames:v", "1", str(png)])
+                ts.unlink(missing_ok=True)
+            else:
+                continue
+            img = cv2.imread(str(png))
+            if img is not None:
+                frames.append(img)
+        except Exception as e:
+            log(f"  couldn't grab frame at {fmt_ts(t)}: {e}")
+    return frames
+
+
+def find_cam(args, url, local, info, streamer, ranges, work):
+    from . import facecam
+    if args.cam:
+        return facecam.parse_box(args.cam)
+    if streamer and not args.redetect_cam:
+        box = facecam.load_preset(streamer)
+        if box:
+            log(f"using remembered facecam box for {streamer}: {box}")
+            return box
+    total = int(info.get("duration") or 0) if info else 0
+    spans = [((a or 0), (b or total)) for a, b in ranges] if total or local is None else []
+    if local is not None and not total:
+        from .audio import duration
+        total = int(duration(local))
+        spans = [((a or 0), (b or total)) for a, b in ranges]
+    spans = [(a, b) for a, b in spans if b > a]
+    if not spans:
+        return None
+    length = sum(b - a for a, b in spans)
+    times = []
+    for k in range(8):  # 8 stills spread over the analyzed footage
+        pos = length * (k + 0.5) / 8
+        for a, b in spans:
+            if pos < b - a:
+                times.append(a + pos)
+                break
+            pos -= b - a
+    log("finding the facecam...")
+    frames = sample_frames(url, local, info, times, work, args.max_height)
+    box = facecam.detect(frames, args.cam_side)
+    if box:
+        log(f"facecam at x={box[0]:.0%} y={box[1]:.0%} w={box[2]:.0%} h={box[3]:.0%} of the frame")
+        if streamer:
+            facecam.save_preset(streamer, box)
+    return box
+
+
 def main(argv=None):
     args = parse_args(argv)
     if args.chat_only:
@@ -132,6 +208,7 @@ def main(argv=None):
     local = None if url else Path(args.source)
     title = local.stem if local else ""
     ranges = [parse_range(args.range)]
+    query_streamer = None
 
     # 0. "streamer [category] date" -> VOD + category time ranges ------------
     if local is not None and not local.exists():
@@ -144,6 +221,7 @@ def main(argv=None):
             except (LookupError, ValueError) as e:
                 sys.exit(f"error: {e}")
             local = None
+            query_streamer = find.parse_query(args.source)[0]
             if args.range is None:
                 ranges = found_ranges
             if args.out == "clips":
@@ -213,6 +291,22 @@ def main(argv=None):
     if args.only_w and not msgs:
         sys.exit("error: --only-w needs chat (a Twitch/YouTube VOD URL or --chat-file)")
 
+    # 2b. the streamer's own clip-farming emotes ------------------------------
+    targets = []
+    channel = (query_streamer or info.get("uploader_id") or streamer or "").lower()
+    if args.emotes:
+        targets = [e.strip() for e in args.emotes.split(",") if e.strip()]
+    elif channel and not args.no_emote_research:
+        from . import emotes as emod
+        try:
+            picks = emod.clip_emotes(channel)
+            targets = [e for e, _, _ in picks]
+            log(f"{channel}'s clip emotes: {emod.describe(picks)}")
+        except Exception as e:
+            log(f"emote research unavailable for {channel} ({e}); using generic reactions")
+    if targets and not msgs:
+        log("  (emotes are only counted when chat is available)")
+
     # 3. detect: score each analyzed piece, then put it on the VOD clock -----
     from .chat import chat_series
     total = max(off + len(l) for _, off, l in pieces)
@@ -222,7 +316,8 @@ def main(argv=None):
     for _, off, loud in pieces:
         chat_arrays = None
         if msgs:
-            chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs], len(loud))
+            chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs],
+                                      len(loud), targets)
         sc, pa = detect.build_score(loud, chat_arrays, chat_delay=args.chat_delay,
                                     w_wspam=args.w_weight)
         score[off:off + len(sc)] = sc
@@ -243,6 +338,12 @@ def main(argv=None):
             for a, b in ranges:
                 if (a or 0) <= m.peak <= (b or total):
                     m.start, m.end = max(m.start, a or 0), min(m.end, b or total)
+    if targets and msgs:  # label each moment with the emote chat farmed
+        from .chat import top_target
+        for m in moments:
+            em = top_target(msgs, m.start, m.end + args.chat_delay, targets)
+            if em and m.kind != "W":
+                m.kind = em
     if not moments:
         log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
         return
@@ -301,13 +402,20 @@ def main(argv=None):
 
     # 6. render -------------------------------------------------------------
     from . import render
+    cam = None
+    if not args.no_vertical and args.layout == "facecam":
+        cam = find_cam(args, url, local, info, streamer, ranges, work)
+        if cam is None:
+            log("no facecam found; using the blurred-background layout instead "
+                "(set one with --cam x,y,w,h)")
     for i, m in enumerate(moments, 1):
         name = f"{i:02d}_{fmt_ts(m.start).replace(':', '-')}_{slugify(m.title or m.kind)}.mp4"
         dst = out_dir / name
         caps = None
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
-                                         work / f"cap_{i}.ass", not args.no_vertical)
+                                         work / f"cap_{i}.ass", not args.no_vertical,
+                                         seam=cam is not None)
         if local:
             src, offset = local, 0.0
         else:
@@ -318,7 +426,8 @@ def main(argv=None):
                                                     args.max_height, info)
         log(f"rendering {name}")
         render.render(src, dst, m.start, m.end, vertical=not args.no_vertical,
-                      layout=args.layout, captions=caps, src_offset=offset)
+                      layout=args.layout if cam or args.layout != "facecam" else "blur",
+                      cam=cam, captions=caps, src_offset=offset)
         if not local:
             src.unlink(missing_ok=True)
     log(f"done → {out_dir.resolve()}")

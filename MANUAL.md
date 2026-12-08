@@ -102,6 +102,15 @@ Clips are 15–20 seconds long, and there is no cutoff: you always get the numbe
 (default 8).
 Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 
+### Layout, captions and emotes (defaults)
+- **Layout:** streamer facecam in the top third, gameplay in the bottom two-thirds, 1080×1920.
+  The facecam is found automatically (the right-most cam if there are several) and remembered
+  per streamer. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`.
+- **Captions:** add `--captions` for word-by-word captions just under the facecam.
+- **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
+  (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
+  highest. Override with `--emotes LOL,GIGACHAD,KEKW`. This needs chat (`--chat-file` on Twitch).
+
 ## 3. Common recipes
 
 | I want to... | Add this |

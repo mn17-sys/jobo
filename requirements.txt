@@ -1,6 +1,8 @@
 numpy>=1.26
 yt-dlp>=2024.10
 chat-downloader>=0.2.8
+# facecam detection (4.x bundles the face model)
+opencv-python-headless>=4.8,<5
 # optional: transcripts + captions
 faster-whisper>=1.0
 # optional: AI reranking + titles
