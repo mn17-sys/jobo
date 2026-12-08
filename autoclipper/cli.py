@@ -4,6 +4,7 @@ autoclipper  —  find funny / hype moments in a stream VOD and cut them into sh
   python -m autoclipper https://www.twitch.tv/videos/123456789
   python -m autoclipper "jasontheween fortnite 12/7/26"   # only the Fortnite part of that day's stream
   python -m autoclipper "jasontheween 12/7/26"            # the whole stream
+  python -m autoclipper "jasontheween fortnite 12/7/26 5" # 5 clips
   python -m autoclipper ./my_vod.mp4 --top 5 --no-vertical
   python -m autoclipper URL --ai --captions          # Whisper + Claude reranking & titles
   python -m autoclipper URL --analyze-only           # just print timestamps, cut nothing
@@ -34,11 +35,13 @@ def parse_args(argv=None):
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
                    help="candidates to consider before AI reranking (default: 3x --top with --ai)")
-    p.add_argument("--pre", type=int, default=20, help="seconds of setup before the peak")
-    p.add_argument("--post", type=int, default=8, help="seconds after the peak")
-    p.add_argument("--max-len", type=int, default=60, help="max clip length (s)")
+    p.add_argument("--pre", type=int, default=12, help="seconds of setup before the peak")
+    p.add_argument("--post", type=int, default=5, help="seconds after the peak")
+    p.add_argument("--min-len", type=int, default=15, help="min clip length (s)")
+    p.add_argument("--max-len", type=int, default=20, help="max clip length (s)")
     p.add_argument("--min-gap", type=int, default=90, help="min seconds between clip peaks")
-    p.add_argument("--threshold", type=float, default=1.5, help="min excitement score")
+    p.add_argument("--threshold", type=float, default=None,
+                   help="min excitement score (default: no cutoff, always output --top clips)")
     p.add_argument("--chat", choices=["auto", "on", "off"], default="auto",
                    help="use the VOD's chat replay as a signal (default: auto for URLs)")
     p.add_argument("--chat-delay", type=int, default=6, help="seconds chat lags the action")
@@ -135,7 +138,9 @@ def main(argv=None):
         from . import find
         if find.looks_like_query(args.source):
             try:
-                url, found_ranges, label = find.resolve(args.source, log)
+                url, found_ranges, label, count = find.resolve(args.source, log)
+                if count:
+                    args.top = count
             except (LookupError, ValueError) as e:
                 sys.exit(f"error: {e}")
             local = None
@@ -227,10 +232,11 @@ def main(argv=None):
         mask = np.zeros(total, dtype=bool)
         for a, b in ranges:
             mask[(a or 0):(b or total)] = True
-        score = np.where(mask, score, 0)
+        score = np.where(mask, score, -np.inf)
     n_cand = args.candidates or (args.top * 3 if args.ai else args.top)
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
-                                  pre=args.pre, post=args.post, max_len=args.max_len,
+                                  pre=args.pre, post=args.post, min_len=args.min_len,
+                                  max_len=args.max_len,
                                   threshold=args.threshold, only_w=args.only_w)
     if not whole:  # keep clip windows inside the ranges too
         for m in moments:
@@ -238,7 +244,7 @@ def main(argv=None):
                 if (a or 0) <= m.peak <= (b or total):
                     m.start, m.end = max(m.start, a or 0), min(m.end, b or total)
     if not moments:
-        log("no moments above threshold; try --threshold 1.0")
+        log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
         return
     log(f"{len(moments)} candidate moments")
 

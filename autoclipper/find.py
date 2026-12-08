@@ -48,14 +48,21 @@ def parse_date(tok: str) -> dt.date | None:
         return None
 
 
+def _split_count(toks):
+    """Strip a trailing clip count: [..., '12/7/26', '5'] -> ([..., '12/7/26'], 5)."""
+    if len(toks) >= 3 and toks[-1].isdigit() and parse_date(toks[-2]) is not None:
+        return toks[:-1], int(toks[-1])
+    return toks, None
+
+
 def looks_like_query(text: str) -> bool:
-    toks = text.split()
+    toks, _ = _split_count(text.split())
     return len(toks) >= 2 and parse_date(toks[-1]) is not None
 
 
 def parse_query(text: str):
-    """'jasontheween just chatting 12/7/26' -> ('jasontheween', 'just chatting', date(2026,12,7))"""
-    toks = text.split()
+    """'jasontheween just chatting 12/7/26 5' -> ('jasontheween', 'just chatting', date(2026,12,7), 5)"""
+    toks, count = _split_count(text.split())
     date = parse_date(toks[-1])
     if date is None or len(toks) < 2:
         raise ValueError('expected "streamer [category] date", e.g. "jasontheween fortnite 12/7/26"')
@@ -63,7 +70,7 @@ def parse_query(text: str):
     if "twitch.tv/" in streamer:
         streamer = streamer.rstrip("/").split("/")[-1]
     category = " ".join(toks[1:-1]).strip() or None
-    return streamer, category, date
+    return streamer, category, date, count
 
 
 def category_matches(wanted: str, chapter_title: str) -> bool:
@@ -108,9 +115,9 @@ def find_vods(streamer: str, date: dt.date, log=print, max_scan=25):
 
 
 def resolve(text: str, log=print):
-    """Returns (vod_url, ranges, label). ranges = [(start, end), ...] in VOD seconds,
-    or [(None, None)] for the whole stream."""
-    streamer, category, date = parse_query(text)
+    """Returns (vod_url, ranges, label, clip_count). ranges = [(start, end), ...] in VOD
+    seconds, or [(None, None)] for the whole stream. clip_count is None if not given."""
+    streamer, category, date, count = parse_query(text)
     log(f"looking for {streamer}'s stream on {date:%m/%d/%y}"
         + (f", category '{category}'" if category else " (whole stream)"))
     vods = find_vods(streamer, date, log)
@@ -145,7 +152,7 @@ def resolve(text: str, log=print):
         if a is not None:
             log(f"  {category}: {fmt_ts(a)} - {fmt_ts(b)}")
     label = f"{streamer}_{_norm(category).replace(' ', '-') if category else 'full'}_{date:%m-%d-%y}"
-    return url, rngs, label
+    return url, rngs, label, count
 
 
 def info_dur(info):

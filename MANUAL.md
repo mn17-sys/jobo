@@ -96,7 +96,10 @@ Skip the link and name the stream instead. Dates are when the stream started, US
 ```
 python -m autoclipper "jasontheween fortnite 12/7/26"   # only the Fortnite part
 python -m autoclipper "jasontheween 12/7/26"            # the whole stream
+python -m autoclipper "jasontheween fortnite 12/7/26 5" # exactly 5 clips
 ```
+Clips are 15–20 seconds long, and there is no cutoff: you always get the number you ask for
+(default 8).
 Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 
 ## 3. Common recipes
@@ -106,7 +109,7 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Only get clips where chat spams **W** | `--only-w` |
 | Weigh W spam even more | `--w-weight 3` |
 | Get more or fewer clips | `--top 15` (default 8) |
-| Get clips the bot thinks are borderline | `--threshold 1.0` (default 1.5; lower gives more clips) |
+| Only keep strong moments | `--threshold 5` (default: no cutoff) |
 | Scan just part of a long stream | `--range 2:00:00-4:30:00` |
 | Rank from chat alone, without downloading video | `--chat-only` |
 | Burn in TikTok-style captions | `--captions` |
@@ -114,8 +117,8 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Keep the video wide (16:9) | `--no-vertical` |
 | Crop to the middle instead of a blurred background | `--layout crop` |
 | Put clips in a different folder | `-o my_clips` |
-| Give clips more lead-up | `--pre 30` (seconds before the peak, default 20) |
-| Make clips shorter or longer | `--max-len 45` (default 60) |
+| Give clips more lead-up | `--pre 15` (seconds before the peak, default 12) |
+| Make clips shorter or longer | `--min-len 10 --max-len 30` (default 15–20) |
 
 Example: the best 5 W moments from hours 2–4, with captions:
 ```
@@ -161,7 +164,6 @@ few cents.
 |---|---|
 | `python` is not recognized | Reinstall Python with "Add to PATH" ticked, or use `py` instead of `python` |
 | `ffmpeg not found` | Reopen your terminal after installing; check with `ffmpeg -version` |
-| "no moments above threshold" | Add `--threshold 1.0`, or check that chat downloaded |
 | "chat unavailable" on Twitch | Use the TwitchDownloaderCLI step and `--chat-file` |
 | Clips start too late or early | Change `--chat-delay` (default 6; bigger chats lag more, try 8–10) |
 | Clip download errors | Update yt-dlp: `python -m pip install -U yt-dlp` |

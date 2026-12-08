@@ -53,15 +53,31 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
     return smooth(total, 5), parts
 
 
-def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=20, post=8,
-                 min_len=12, max_len=60, threshold=1.5, only_w=False,
+def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=12, post=5,
+                 min_len=15, max_len=20, threshold=None, only_w=False,
                  min_w_share=0.3) -> list[Moment]:
+    """Best `top_k` non-overlapping moments. threshold=None means no cutoff: you always get
+    top_k clips if the analyzed footage is long enough. If spacing clips `min_gap` apart
+    can't fit top_k, the gap shrinks (never below one clip length)."""
+    gap = min_gap
+    while True:
+        got = _pick(score, parts, top_k, gap, pre, post, min_len, max_len, threshold,
+                    only_w, min_w_share)
+        if len(got) >= top_k or gap <= max_len:
+            return got
+        gap = max(max_len, gap // 2)
+
+
+def _pick(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold,
+          only_w, min_w_share) -> list[Moment]:
     n = len(score)
     order = np.argsort(score)[::-1]
     taken: list[int] = []
     moments = []
     for i in order:
-        if score[i] < threshold or len(moments) >= top_k:
+        if len(moments) >= top_k or not np.isfinite(score[i]):
+            break
+        if threshold is not None and score[i] < threshold:
             break
         if any(abs(i - j) < min_gap for j in taken):
             continue
