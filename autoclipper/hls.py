@@ -1,5 +1,6 @@
 """Download just a time range of an HLS (m3u8) VOD, e.g. Twitch, by fetching only the
 segments that cover it. Pure Python (honours HTTPS_PROXY), parallel, no ffmpeg networking."""
+import re
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -24,25 +25,35 @@ def _get(url: str, tries: int = 4) -> bytes:
             time.sleep(1.5 * (i + 1))
 
 
-def segments(m3u8_url: str):
-    """[(start_sec, dur, url)] for a media playlist."""
+def _playlist(m3u8_url: str):
+    """(segments, init_url) for a media playlist. segments = [(start_sec, dur, url)];
+    init_url is the fMP4 init segment (#EXT-X-MAP) or None for plain MPEG-TS."""
     lines = _get(m3u8_url).decode("utf-8", "replace").splitlines()
-    out, t, dur = [], 0.0, None
+    out, t, dur, init = [], 0.0, None, None
     for ln in lines:
         ln = ln.strip()
-        if ln.startswith("#EXTINF:"):
+        if ln.startswith("#EXT-X-MAP:") and init is None:
+            m = re.search(r'URI="([^"]+)"', ln)
+            if m:
+                init = urljoin(m3u8_url, m[1])
+        elif ln.startswith("#EXTINF:"):
             dur = float(ln[8:].split(",")[0])
         elif ln and not ln.startswith("#") and dur is not None:
             out.append((t, dur, urljoin(m3u8_url, ln)))
             t += dur
             dur = None
-    return out
+    return out, init
+
+
+def segments(m3u8_url: str):
+    """[(start_sec, dur, url)] for a media playlist."""
+    return _playlist(m3u8_url)[0]
 
 
 def download_range(m3u8_url: str, out: Path, start=None, end=None, workers=16):
-    """Write the segments covering [start, end] to `out` (MPEG-TS). Returns the VOD time
+    """Write the segments covering [start, end] to `out` (MPEG-TS, or fMP4 with its init segment). Returns the VOD time
     at which the written file begins (segment-aligned, <= start)."""
-    segs = segments(m3u8_url)
+    segs, init = _playlist(m3u8_url)
     if not segs:
         raise RuntimeError("empty playlist")
     lo = start or 0.0
@@ -51,6 +62,8 @@ def download_range(m3u8_url: str, out: Path, start=None, end=None, workers=16):
     if not pick:
         raise RuntimeError(f"no segments in range {lo}-{hi}")
     with ThreadPoolExecutor(workers) as ex, open(out, "wb") as f:
+        if init:  # fMP4 playlist: segments are unreadable without the init segment
+            f.write(_get(init))
         for data in ex.map(lambda s: _get(s[2]), pick):  # map keeps order
             f.write(data)
     return pick[0][0]
