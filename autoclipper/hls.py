@@ -14,7 +14,11 @@ def _get(url: str, tries: int = 4) -> bytes:
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
                 return r.read()
-        except Exception:
+        except Exception as e:
+            if "403" in str(e) and "proxy" in str(e).lower():
+                from urllib.parse import urlparse
+                raise RuntimeError(f"network blocked: allow host {urlparse(url).hostname} "
+                                   "in this environment's network settings") from None
             if i == tries - 1:
                 raise
             time.sleep(1.5 * (i + 1))

@@ -2,6 +2,8 @@
 autoclipper  —  find funny / hype moments in a stream VOD and cut them into shorts.
 
   python -m autoclipper https://www.twitch.tv/videos/123456789
+  python -m autoclipper "jasontheween fortnite 12/7/26"   # only the Fortnite part of that day's stream
+  python -m autoclipper "jasontheween 12/7/26"            # the whole stream
   python -m autoclipper ./my_vod.mp4 --top 5 --no-vertical
   python -m autoclipper URL --ai --captions          # Whisper + Claude reranking & titles
   python -m autoclipper URL --analyze-only           # just print timestamps, cut nothing
@@ -26,7 +28,8 @@ def log(*a):
 def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="autoclipper", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("source", help="VOD URL (Twitch/YouTube/Kick/...) or local video file")
+    p.add_argument("source", help='VOD URL, local video file, or "streamer [category] date" '
+                   '(Twitch), e.g. "jasontheween fortnite 12/7/26"')
     p.add_argument("-o", "--out", default="clips", help="output folder (default: clips)")
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
@@ -125,46 +128,58 @@ def main(argv=None):
     url = args.source if is_url(args.source) else None
     local = None if url else Path(args.source)
     title = local.stem if local else ""
-    rng = parse_range(args.range)
-    audio_offset = 0.0
+    ranges = [parse_range(args.range)]
+
+    # 0. "streamer [category] date" -> VOD + category time ranges ------------
+    if local is not None and not local.exists():
+        from . import find
+        if find.looks_like_query(args.source):
+            try:
+                url, found_ranges, label = find.resolve(args.source, log)
+            except (LookupError, ValueError) as e:
+                sys.exit(f"error: {e}")
+            local = None
+            if args.range is None:
+                ranges = found_ranges
+            if args.out == "clips":
+                out_dir = Path("clips") / label
+                out_dir.mkdir(parents=True, exist_ok=True)
+    whole = ranges == [(None, None)]
 
     # 1. audio --------------------------------------------------------------
+    info = {}
+    streamer = ""
+    pieces = []  # (wav, vod_offset_seconds, loudness_per_second)
     if url:
         from . import download
         info = download.probe(url, metadata_only=args.chat_only)
         title = info.get("title") or info.get("id") or "vod"
         streamer = info.get("uploader") or info.get("channel") or ""
         log(f"VOD: {title}  ({fmt_ts(info.get('duration') or 0)})")
-        if args.chat_only:
-            raw_audio = None
-        elif args.full_download:
-            log("downloading full video...")
-            local = download.download_full(url, work, args.max_height)
-            raw_audio = local
-        else:
-            log("downloading audio only...")
-            raw_audio, audio_offset = download.download_audio(url, work, rng[0], rng[1], info)
-    else:
-        streamer = ""
-        if args.chat_only:
-            raw_audio = None  # chat file does all the work; the source may be just a name
-        elif not local.exists():
-            sys.exit(f"error: {local} not found")
-        else:
-            raw_audio = local
-    if raw_audio is None:  # chat-only: flat audio track, chat does all the work
-        if not args.chat_file and not url:
+    if args.chat_only:
+        if not url and not args.chat_file:
             sys.exit("error: --chat-only needs a VOD URL or --chat-file")
-        if not url:
-            info = {}
-        wav = None
-        n = int(((info.get("duration") or 0) if url else 0)) + 1
-        loud = None
-    else:
-        wav = audio.to_wav(raw_audio, work / "audio.wav")
-        loud = audio.loudness_per_second(wav)
-        n = len(loud)
-        log(f"analyzed {fmt_ts(n)} of audio")
+    elif url and args.full_download:
+        log("downloading full video...")
+        local = download.download_full(url, work, args.max_height)
+    elif url:
+        for k, (a, b) in enumerate(ranges):
+            span = "" if (a is None and b is None) else f" ({fmt_ts(a or 0)}-{fmt_ts(b) if b else 'end'})"
+            log(f"downloading audio{span}...")
+            sub = work / f"r{k}"
+            sub.mkdir()
+            raw, off = download.download_audio(url, sub, a, b, info)
+            wav = audio.to_wav(raw, sub / "audio.wav")
+            raw.unlink(missing_ok=True)
+            pieces.append((wav, int(round(off)), audio.loudness_per_second(wav)))
+    elif not local.exists():
+        sys.exit(f"error: {local} not found (and it doesn't look like a URL or "
+                 f'"streamer category date")')
+    if local is not None and not args.chat_only and not pieces:
+        wav = audio.to_wav(local, work / "audio.wav")
+        pieces.append((wav, 0, audio.loudness_per_second(wav)))
+    if pieces:
+        log(f"analyzed {fmt_ts(sum(len(l) for _, _, l in pieces))} of audio")
 
     # 2. chat ---------------------------------------------------------------
     msgs = []
@@ -180,39 +195,48 @@ def main(argv=None):
         from . import chat as chatmod
         log("downloading chat replay (can take a few minutes on long VODs)...")
         try:
-            msgs = chatmod.fetch_chat(url, start=rng[0], end=rng[1], progress=log)
+            a, b = (ranges[0] if len(ranges) == 1 else (None, None))
+            msgs = chatmod.fetch_chat(url, start=a, end=b, progress=log)
             (work / "chat.json").write_text(json.dumps(msgs))
         except Exception as e:  # chat not available for this site/VOD
             log(f"chat unavailable ({type(e).__name__}: {e}); using audio only")
-    if loud is None:
+    if not pieces:  # chat-only: flat audio track, chat does all the work
         if not msgs:
             sys.exit("error: no chat available for this VOD, nothing to analyze in --chat-only mode")
-        n = max(n, int(max(m["t"] for m in msgs)) + 2)
-        loud = np.zeros(n)
-    off = int(round(audio_offset))
-    chat_arrays = None
-    if msgs:
-        from . import chat as chatmod
-        shifted = [{"t": m["t"] - off, "msg": m["msg"]} for m in msgs]
-        chat_arrays = chatmod.chat_series(shifted, n)
-        log(f"{len(msgs):,} chat messages")
-
-    # 3. detect -------------------------------------------------------------
-    if args.only_w and chat_arrays is None:
+        n = max(int(info.get("duration") or 0), int(max(m["t"] for m in msgs))) + 2
+        pieces.append((None, 0, np.zeros(n)))
+    if args.only_w and not msgs:
         sys.exit("error: --only-w needs chat (a Twitch/YouTube VOD URL or --chat-file)")
-    score, parts = detect.build_score(loud, chat_arrays, chat_delay=args.chat_delay,
-                                      w_wspam=args.w_weight)
-    if off:
-        # the analyzed audio starts `off` seconds into the VOD: put scores on the VOD clock
-        score = np.concatenate([np.zeros(off), score])
-        parts = {k: np.concatenate([np.zeros(off), v]) for k, v in parts.items()}
-    if rng != (None, None):
-        lo, hi = rng[0] or 0, rng[1] or len(score)
-        score = score.copy(); score[:lo] = 0; score[hi:] = 0
+
+    # 3. detect: score each analyzed piece, then put it on the VOD clock -----
+    from .chat import chat_series
+    total = max(off + len(l) for _, off, l in pieces)
+    total = max(total, int(info.get("duration") or 0) + 1)
+    score = np.zeros(total)
+    parts = {}
+    for _, off, loud in pieces:
+        chat_arrays = None
+        if msgs:
+            chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs], len(loud))
+        sc, pa = detect.build_score(loud, chat_arrays, chat_delay=args.chat_delay,
+                                    w_wspam=args.w_weight)
+        score[off:off + len(sc)] = sc
+        for k, v in pa.items():
+            parts.setdefault(k, np.zeros(total))[off:off + len(v)] = v
+    if not whole:  # only allow peaks inside the requested ranges
+        mask = np.zeros(total, dtype=bool)
+        for a, b in ranges:
+            mask[(a or 0):(b or total)] = True
+        score = np.where(mask, score, 0)
     n_cand = args.candidates or (args.top * 3 if args.ai else args.top)
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
                                   pre=args.pre, post=args.post, max_len=args.max_len,
                                   threshold=args.threshold, only_w=args.only_w)
+    if not whole:  # keep clip windows inside the ranges too
+        for m in moments:
+            for a, b in ranges:
+                if (a or 0) <= m.peak <= (b or total):
+                    m.start, m.end = max(m.start, a or 0), min(m.end, b or total)
     if not moments:
         log("no moments above threshold; try --threshold 1.0")
         return
@@ -224,7 +248,12 @@ def main(argv=None):
         from . import transcribe
         for i, m in enumerate(moments):
             log(f"transcribing {i + 1}/{len(moments)} @ {fmt_ts(m.peak)}")
-            segs, words = transcribe.transcribe_window(wav, m.start, m.end, work, args.whisper)
+            wav, off = next(((w, o) for w, o, l in pieces if o <= m.peak < o + len(l)), (None, 0))
+            if wav is None:
+                continue
+            segs, words = transcribe.transcribe_window(wav, m.start - off, m.end - off, work, args.whisper)
+            segs = [(a + off, b + off, t) for a, b, t in segs]
+            words = [(a + off, b + off, t) for a, b, t in words]
             m.transcript = " ".join(t for _, _, t in segs)
             words_by_moment[id(m)] = (segs, words)
     if args.ai:
@@ -232,7 +261,7 @@ def main(argv=None):
         from .chat import top_messages
         judge = Judge(args.model)
         for i, m in enumerate(moments):
-            segs = words_by_moment[id(m)][0]
+            segs = words_by_moment.get(id(m), ([], []))[0]
             try:
                 r = judge.review(m.start, m.end, segs,
                                  top_messages(msgs, m.start, m.end + args.chat_delay), streamer)

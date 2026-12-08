@@ -91,6 +91,14 @@ python -m autoclipper https://kick.com/video/...
 
 ---
 
+### By streamer, category and date (Twitch)
+Skip the link and name the stream instead. Dates are when the stream started, US Eastern time.
+```
+python -m autoclipper "jasontheween fortnite 12/7/26"   # only the Fortnite part
+python -m autoclipper "jasontheween 12/7/26"            # the whole stream
+```
+Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
+
 ## 3. Common recipes
 
 | I want to... | Add this |
