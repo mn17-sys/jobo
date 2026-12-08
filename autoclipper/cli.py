@@ -66,7 +66,12 @@ def parse_args(argv=None):
     p.add_argument("--second-voice-color", default="8FC3E3",
                    help="caption color (hex RGB) for a second voice: duo partner, guest, call "
                         "(default 8FC3E3, a soft light blue; the streamer is always white)")
-    p.add_argument("--whisper", default="small", help="faster-whisper model size (tiny/base/small/medium/large-v3)")
+    p.add_argument("--whisper", default="large-v3-turbo",
+                   help="faster-whisper model (default large-v3-turbo; small is faster but misses words)")
+    p.add_argument("--no-censor", action="store_true", help="don't censor swear words in captions")
+    p.add_argument("--spike-share", type=float, default=0.4,
+                   help="share of clips reserved for chat message-rate spikes (hype moments), "
+                        "default 0.4; 0 to rank on the combined score only")
     p.add_argument("--no-vertical", action="store_true", help="keep 16:9 instead of 9:16")
     p.add_argument("--layout", choices=["facecam", "blur", "crop"], default="facecam",
                    help="9:16 layout (default facecam: streamer cam in the top third, gameplay below)")
@@ -110,6 +115,13 @@ def vod_link(url, sec):
     if "youtube.com" in url or "youtu.be" in url:
         return f"{url}{'&' if '?' in url else '?'}t={sec}s"
     return url
+
+
+def spike_note(m) -> str:
+    """'  chat 4.2x' for moments picked from a chat message-rate spike."""
+    if m.source != "chat spike":
+        return ""
+    return f"  chat {m.signals.get('rate_x', 0):.1f}x normal"
 
 
 def write_review(path, title, streamer, url, moments, msgs, chat_delay):
@@ -219,6 +231,7 @@ def main(argv=None):
     title = local.stem if local else ""
     ranges = [parse_range(args.range)]
     query_streamer = None
+    game = ""  # category from the query, used as a spelling hint for captions
 
     # 0. "streamer [category] date" -> VOD + category time ranges ------------
     if local is not None and not local.exists():
@@ -231,7 +244,8 @@ def main(argv=None):
             except (LookupError, ValueError) as e:
                 sys.exit(f"error: {e}")
             local = None
-            query_streamer = find.parse_query(args.source)[0]
+            query_streamer, game = find.parse_query(args.source)[:2]
+            game = find.ALIASES.get(game or "", game or "").title()
             if args.range is None:
                 ranges = found_ranges
             if args.out == "clips":
@@ -348,7 +362,8 @@ def main(argv=None):
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
                                   pre=args.pre, post=args.post, min_len=args.min_len,
                                   max_len=args.max_len,
-                                  threshold=args.threshold, only_w=args.only_w)
+                                  threshold=args.threshold, only_w=args.only_w,
+                                  spike_share=args.spike_share)
     if not whole:  # keep clip windows inside the ranges too
         for m in moments:
             for a, b in ranges:
@@ -358,7 +373,7 @@ def main(argv=None):
         from .chat import top_target
         for m in moments:
             em = top_target(msgs, m.start, m.end + args.chat_delay, targets)
-            if em and m.kind != "W":
+            if em and m.kind != "W" and m.source != "chat spike":
                 m.kind = em
     if not moments:
         log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
@@ -382,7 +397,8 @@ def main(argv=None):
             if wav is None:
                 continue
             segs, words, embs = transcribe.transcribe_window(wav, m.start - off, m.end - off, work,
-                                                             args.whisper, voices=want_voices)
+                                                             args.whisper, voices=want_voices,
+                                                             names=", ".join(x for x in (streamer, game) if x) + ".")
             segs = [(a + off, b + off, t) for a, b, t in segs]
             words = [(a + off, b + off, t) for a, b, t in words]
             m.transcript = " ".join(t for _, _, t in segs)
@@ -428,7 +444,8 @@ def main(argv=None):
     for i, m in enumerate(moments, 1):
         label = m.title or m.transcript[:60]
         print(f"{i:2d}. {fmt_ts(m.start)} - {fmt_ts(m.end)}  [{m.kind:<5}] "
-              f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}  {label}")
+              f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}"
+              f"{spike_note(m)}  {label}")
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     np.save(work / "score.npy", score) if args.keep_work else None
@@ -453,7 +470,8 @@ def main(argv=None):
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
                                          work / f"cap_{i}.ass", not args.no_vertical,
-                                         seam=cam is not None, other_color=args.second_voice_color)
+                                         seam=cam is not None, other_color=args.second_voice_color,
+                                         do_censor=not args.no_censor)
         if local:
             src, offset = local, 0.0
         else:

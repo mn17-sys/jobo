@@ -8,7 +8,7 @@ TikTok, Reels and Shorts, ready to post to clipping campaigns.
 | Signal | What it catches | Source |
 |---|---|---|
 | **Audio loudness spikes** | yelling, screaming, big laughs, alerts | audio track (only the audio is downloaded for analysis) |
-| **Chat message-rate bursts** | anything chat reacts to | Twitch VOD / YouTube live chat replay |
+| **Chat message-rate bursts** | anything chat reacts to; the biggest bursts get their own share of the clips (`hype`) | Twitch VOD / YouTube live chat replay |
 | **Reaction emotes** | KEKW, LUL, OMEGALUL, 💀 → *funny*; POG, CLIP IT, LETS GO → *hype* | chat |
 | **W spam** | chat flooding `W`, `WWWW`, `W STREAMER`, `massive W` | chat, weighted extra, labeled `[W]` |
 | *(optional)* **Claude review** | checks setup and payoff, tightens the cut, writes a title | Whisper transcript + top chat lines |
@@ -48,10 +48,13 @@ python -m autoclipper URL --layout crop                                    # cen
 transcript and AI title/reason.
 
 Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`,
-`--min-gap`, `--chat-delay`, `--whisper medium` for better captions.
+`--min-gap`, `--chat-delay`, `--spike-share` (share of clips from chat-rate spikes, default 0.4),
+`--whisper small` for faster but less complete captions.
 
 Captions are on by default, directly under the facecam: the streamer in white, a second voice
 (duo partner, guest, call) in soft light blue (`--second-voice-color`, `--no-speakers`).
+If they talk over each other, the second caption stacks underneath. Swearing is censored
+(`--no-censor` to turn that off).
 
 ## Twitch chat
 

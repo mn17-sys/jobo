@@ -110,7 +110,12 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
   If a second person talks (duo partner, guest, someone on call), their words are in a soft
   light blue. The streamer's voice is remembered per streamer. Turn captions off with
   `--no-captions`, keep everything white with `--no-speakers`, or pick another color for the
-  second voice with `--second-voice-color 9DB8D9` (hex RGB).
+  second voice with `--second-voice-color 9DB8D9` (hex RGB). When both talk at once, whoever
+  spoke second gets a caption stacked directly below the first. Swear words are censored
+  (F*CK, SH*T); use `--no-censor` to show them as said.
+- **Hype from chat spikes:** about 40% of the clips (2 of 5) are the biggest bursts in chat
+  message rate, whatever chat typed. They're labeled `hype` and show how far above normal chat
+  was, e.g. `chat 6.3x normal`. Change the share with `--spike-share 0.2`, or `0` to turn it off.
 - **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
   (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
   highest. Override with `--emotes LOL,GIGACHAD,KEKW`. Twitch chat downloads automatically.
@@ -158,9 +163,11 @@ a strong spike. `clips/highlights.json` has all the details for every clip.
 ## 5. Optional extras
 
 **Captions** (on by default) use Whisper speech-to-text, which runs on your computer. The first
-run downloads a model of about 500 MB, plus a 26 MB voice model that tells the streamer apart
-from a second speaker. Use `--whisper medium` for better accuracy, or
-`--whisper base` for speed.
+run downloads Whisper large-v3-turbo (about 1.6 GB), plus a 26 MB voice model that tells the
+streamer apart from a second speaker. Each speech stretch is transcribed twice, in context and
+on its own, so quiet voices on a call, people talking over each other, and swearing don't get
+dropped. It takes about a minute per clip on a typical CPU. `--whisper small` is about 5x
+faster but misses words.
 
 **AI ranking (`--ai`)** sends each candidate's transcript and chat to Claude. Claude scores it
 out of 10, tightens the start and end, writes a title, and throws out duds. This needs an
