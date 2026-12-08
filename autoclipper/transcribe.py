@@ -17,6 +17,28 @@ from .util import run
 SR = 16000
 PAD = 1.0  # seconds of context transcribed either side of the clip
 VERBATIM = "Uh, fuck, shit, um, like... {names}"
+NAMES = Path.home() / ".autoclipper" / "names.json"
+
+
+def remember_names(streamer: str, given: str | None) -> list[str]:
+    """Spelling hints for a streamer's captions (duo partners, friends, places). Names given
+    with --names are added to the ones remembered from earlier runs."""
+    import json
+    try:
+        data = json.loads(NAMES.read_text()) if NAMES.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    key = (streamer or "").lower()
+    names = list(data.get(key, []))
+    for n in (given or "").split(","):
+        n = n.strip()
+        if n and n.lower() not in {x.lower() for x in names}:
+            names.append(n)
+    if key and given:
+        data[key] = names
+        NAMES.parent.mkdir(parents=True, exist_ok=True)
+        NAMES.write_text(json.dumps(data, indent=1))
+    return names
 
 
 @lru_cache(maxsize=1)
@@ -87,7 +109,24 @@ def transcribe_samples(x, size="large-v3-turbo", names=""):
         if deduped and norm(w) == norm(deduped[-1]) and w[0] < deduped[-1][1] + 0.05:
             continue
         deduped.append(w)
-    return _deloop(deduped)
+    return _deloop(_drop_crammed_repeats(deduped))
+
+
+def _drop_crammed_repeats(words):
+    """A phrase heard by two passes can come out twice, the first copy squeezed into a
+    fraction of the time. Drop that copy when the same phrase follows right after it and takes
+    over twice as long (real repeats like 'don't move, don't move' take about the same time)."""
+    norm = lambda w: w[2].lower().strip(".,!?-")
+    out = list(words)
+    for n in range(8, 2, -1):  # 3+ words: short repeats ('help me, help me') are real
+        i = 0
+        while i + 2 * n <= len(out):
+            a, b = out[i:i + n], out[i + n:i + 2 * n]
+            if [norm(w) for w in a] == [norm(w) for w in b] and a[-1][1] - a[0][0] < 0.5 * (b[-1][1] - b[0][0]):
+                del out[i:i + n]
+            else:
+                i += 1
+    return out
 
 
 MARGIN = 0.3

@@ -69,6 +69,8 @@ def parse_args(argv=None):
     p.add_argument("--whisper", default="large-v3-turbo",
                    help="faster-whisper model (default large-v3-turbo; small is faster but misses words)")
     p.add_argument("--no-censor", action="store_true", help="don't censor swear words in captions")
+    p.add_argument("--names", help="names to spell right in captions, comma separated, e.g. "
+                                   "Caedrel,Sykkuno (remembered per streamer for later runs)")
     p.add_argument("--spike-share", type=float, default=0.4,
                    help="share of clips reserved for chat message-rate spikes (hype moments), "
                         "default 0.4; 0 to rank on the combined score only")
@@ -391,6 +393,8 @@ def main(argv=None):
             want_voices = False
     if args.ai or args.captions:
         from . import transcribe
+        extra = transcribe.remember_names(streamer, args.names)
+        hint = ", ".join(x for x in (streamer, *extra, game) if x) + "."
         for i, m in enumerate(moments):
             log(f"transcribing {i + 1}/{len(moments)} @ {fmt_ts(m.peak)}")
             wav, off = next(((w, o) for w, o, l in pieces if o <= m.peak < o + len(l)), (None, 0))
@@ -398,7 +402,7 @@ def main(argv=None):
                 continue
             segs, words, embs = transcribe.transcribe_window(wav, m.start - off, m.end - off, work,
                                                              args.whisper, voices=want_voices,
-                                                             names=", ".join(x for x in (streamer, game) if x) + ".")
+                                                             names=hint)
             segs = [(a + off, b + off, t) for a, b, t in segs]
             words = [(a + off, b + off, t) for a, b, t in words]
             m.transcript = " ".join(t for _, _, t in segs)

@@ -54,7 +54,7 @@ Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`
 Captions are on by default, directly under the facecam: the streamer in white, a second voice
 (duo partner, guest, call) in soft light blue (`--second-voice-color`, `--no-speakers`).
 If they talk over each other, the second caption stacks underneath. Swearing is censored
-(`--no-censor` to turn that off).
+(`--no-censor` to turn that off). Names Whisper gets wrong: `--names Caedrel` (remembered per streamer).
 
 ## Twitch chat
 

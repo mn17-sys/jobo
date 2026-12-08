@@ -113,6 +113,8 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
   second voice with `--second-voice-color 9DB8D9` (hex RGB). When both talk at once, whoever
   spoke second gets a caption stacked directly below the first. Swear words are censored
   (F*CK, SH*T); use `--no-censor` to show them as said.
+- **Names:** if a name comes out wrong (e.g. "Cajun" for Caedrel), add `--names Caedrel`.
+  It's remembered for that streamer, so later runs spell it right without the flag.
 - **Hype from chat spikes:** about 40% of the clips (2 of 5) are the biggest bursts in chat
   message rate, whatever chat typed. They're labeled `hype` and show how far above normal chat
   was, e.g. `chat 6.3x normal`. Change the share with `--spike-share 0.2`, or `0` to turn it off.
@@ -132,6 +134,7 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Rank from chat alone, without downloading video | `--chat-only` |
 | Turn off captions (on by default) | `--no-captions` |
 | All captions white, even for a second voice | `--no-speakers` |
+| Spell a duo partner's / friend's name right | `--names Caedrel,Sykkuno` |
 | Have Claude rank clips and write titles | `--ai` (see section 5) |
 | Keep the video wide (16:9) | `--no-vertical` |
 | Crop to the middle instead of a blurred background | `--layout crop` |
