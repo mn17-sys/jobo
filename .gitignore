@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+clips/
+autoclip_*/
+*.mp4
+*.ts
+chat.json

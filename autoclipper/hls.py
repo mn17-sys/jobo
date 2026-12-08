@@ -1,0 +1,65 @@
+"""Download just a time range of an HLS (m3u8) VOD, e.g. Twitch, by fetching only the
+segments that cover it. Pure Python (honours HTTPS_PROXY), parallel, no ffmpeg networking."""
+import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from urllib.parse import urljoin
+
+UA = {"User-Agent": "Mozilla/5.0"}
+
+
+def _get(url: str, tries: int = 4) -> bytes:
+    for i in range(tries):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as r:
+                return r.read()
+        except Exception:
+            if i == tries - 1:
+                raise
+            time.sleep(1.5 * (i + 1))
+
+
+def segments(m3u8_url: str):
+    """[(start_sec, dur, url)] for a media playlist."""
+    lines = _get(m3u8_url).decode("utf-8", "replace").splitlines()
+    out, t, dur = [], 0.0, None
+    for ln in lines:
+        ln = ln.strip()
+        if ln.startswith("#EXTINF:"):
+            dur = float(ln[8:].split(",")[0])
+        elif ln and not ln.startswith("#") and dur is not None:
+            out.append((t, dur, urljoin(m3u8_url, ln)))
+            t += dur
+            dur = None
+    return out
+
+
+def download_range(m3u8_url: str, out: Path, start=None, end=None, workers=16):
+    """Write the segments covering [start, end] to `out` (MPEG-TS). Returns the VOD time
+    at which the written file begins (segment-aligned, <= start)."""
+    segs = segments(m3u8_url)
+    if not segs:
+        raise RuntimeError("empty playlist")
+    lo = start or 0.0
+    hi = end if end is not None else float("inf")
+    pick = [s for s in segs if s[0] + s[1] > lo and s[0] < hi]
+    if not pick:
+        raise RuntimeError(f"no segments in range {lo}-{hi}")
+    with ThreadPoolExecutor(workers) as ex, open(out, "wb") as f:
+        for data in ex.map(lambda s: _get(s[2]), pick):  # map keeps order
+            f.write(data)
+    return pick[0][0]
+
+
+def pick_format(info: dict, audio_only: bool, max_height: int = 1080):
+    fmts = [f for f in info.get("formats") or [] if str(f.get("protocol", "")).startswith("m3u8")]
+    if not fmts:
+        return None
+    if audio_only:
+        aud = [f for f in fmts if f.get("vcodec") == "none" or "audio" in f.get("format_id", "").lower()]
+        if aud:
+            return aud[-1]
+        return min(fmts, key=lambda f: f.get("height") or 9999)  # smallest video as fallback
+    vids = [f for f in fmts if (f.get("height") or 0) and f["height"] <= max_height]
+    return max(vids or fmts, key=lambda f: ((f.get("height") or 0), f.get("tbr") or 0))
