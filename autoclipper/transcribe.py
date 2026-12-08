@@ -51,7 +51,12 @@ def _model(size: str):
 def _words(model, x, t0, prompt):
     segs, _ = model.transcribe(x, language="en", word_timestamps=True, vad_filter=False,
                                condition_on_previous_text=False, beam_size=5,
-                               initial_prompt=prompt, hallucination_silence_threshold=2.0)
+                               initial_prompt=prompt, hallucination_silence_threshold=2.0,
+                               # deterministic: no random-sampling retries, so the same audio
+                               # always gives the same words; and no "no speech" skipping,
+                               # which dropped real lines (the region and loop checks above
+                               # catch hallucinations instead)
+                               temperature=0.0, no_speech_threshold=None)
     out = []
     for s in segs:
         for w in s.words or []:

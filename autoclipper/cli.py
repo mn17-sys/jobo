@@ -413,7 +413,8 @@ def main(argv=None):
             ids = list(voices)
             per_clip = [voices[k] for k in ids]
             ref = speakers.streamer_voice(per_clip, speakers.load_profile(streamer))
-            labels = [speakers.label_clip(e, ref) for e in per_clip]
+            labels = [speakers.by_sentence(words_by_moment[k][1], speakers.label_clip(e, ref))
+                      for k, e in zip(ids, per_clip)]
             for k, ls in zip(ids, labels):
                 segs, words = words_by_moment[k]
                 words_by_moment[k] = (segs, [(*w, l) for w, l in zip(words, ls)])

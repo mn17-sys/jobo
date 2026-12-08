@@ -184,3 +184,28 @@ def save_profile(streamer: str | None, per_clip, labels):
     data[streamer.lower()] = [round(float(x), 5) for x in v]
     PROFILES.parent.mkdir(parents=True, exist_ok=True)
     PROFILES.write_text(json.dumps(data))
+
+
+def by_sentence(words, labels, pause=0.5):
+    """One speaker per sentence: a sentence (ended by . ! ? or a pause) takes its words'
+    majority label, so a line isn't split between two people mid-way. words: (start, end,
+    text, ...) in time order."""
+    out, sent, last = list(labels), [], [MAIN]
+
+    def flush():
+        if sent:
+            votes = sum(1 if out[i] == OTHER else -1 for i in sent)
+            who = OTHER if votes > 0 else MAIN if votes < 0 else last[0]  # tie: same as before
+            for i in sent:
+                out[i] = who
+            last[0] = who
+        sent.clear()
+
+    for i, w in enumerate(words):
+        if sent and w[0] - words[sent[-1]][1] > pause:
+            flush()
+        sent.append(i)
+        if w[2].rstrip('"\'').endswith((".", "!", "?")):
+            flush()
+    flush()
+    return out
