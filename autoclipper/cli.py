@@ -62,6 +62,8 @@ def parse_args(argv=None):
                         "like menus/dashboards rank lower)")
     p.add_argument("--no-learn", action="store_true",
                    help="don't use your ratings (ratings.csv) to rank the picks")
+    p.add_argument("--no-checks", action="store_true",
+                   help="skip the after-render checks and review.html")
     p.add_argument("--range", help="only analyze part of the VOD, e.g. 1:30:00-3:00:00 or 0-45:00")
     p.add_argument("--chat-file", help="chat JSON to use instead of downloading: a TwitchDownloaderCLI "
                    "chatdownload file, or a list of {t, msg}")
@@ -585,6 +587,9 @@ def main(argv=None):
             if box and not _at_edge(box):  # a face mid-screen is a game skin, not a cam overlay
                 log(f"  ignoring a face mid-screen at x={box[0]:.0%} y={box[1]:.0%} (not a facecam)")
                 box = None
+            elif box and (box[2] > 0.45 or box[3] > 0.5):  # a webcam overlay is never most of the screen
+                log(f"  ignoring a {box[2]:.0%} x {box[3]:.0%} 'facecam' (a face in the game, not a cam)")
+                box = None
             if box and not facecam.same_cam(box, cam):  # layout changed in this clip
                 clip_cam = box
                 if any(abs(a - b) > 0.02 for a, b in zip(box, cam)):
@@ -600,6 +605,23 @@ def main(argv=None):
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     _ratings.write_features(*feat_args, moments)
+    if not args.no_checks:
+        from . import checks
+        log("checking every clip (facecam, frozen or silent opening)...")
+        results = []
+        for i, m in enumerate(moments, 1):
+            try:
+                r = checks.check_clip(out_dir / m.file, facecam=bool(m.cam) and not args.no_vertical)
+            except Exception as e:
+                r = {"duration": m.end - m.start, "face": None, "warnings": [f"check failed: {e}"]}
+            results.append(r)
+            for w in r["warnings"]:
+                log(f"  ⚠ clip {i}: {w}")
+        flagged = sum(bool(r["warnings"]) for r in results)
+        page = checks.write_html(out_dir, title, moments, results,
+                                 (lambda t: vod_link(url, t)) if url else None)
+        log(f"all {len(moments)} clips passed the checks" if not flagged
+            else f"{flagged} of {len(moments)} clips flagged; see {page.name}")
     try:
         from . import post
         game = find.parse_query(args.source)[1] if query_streamer else None
