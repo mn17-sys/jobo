@@ -59,14 +59,27 @@ def parse_args(argv=None):
     p.add_argument("--ai", action="store_true", help="rerank + title clips with Claude (needs API key)")
     p.add_argument("--model", default="claude-opus-5-5", help="Claude model for --ai")
     p.add_argument("--captions", action="store_true", help="burn in word-by-word captions (Whisper)")
-    p.add_argument("--whisper", default="small", help="faster-whisper model size (tiny/base/small/medium/large-v3)")
+    p.add_argument("--primary-color", default="white",
+                   help="caption colour for the streamer on facecam (name or #RRGGBB)")
+    p.add_argument("--secondary-color", default="lightblue",
+                   help="caption colour for every other voice (Discord, duo partner...)")
+    p.add_argument("--no-speakers", action="store_true",
+                   help="don't tell voices apart: all captions in --primary-color")
+    p.add_argument("--vocab", help="names to spell right in captions, e.g. \"Lacy, Ron, Clix\" "
+                   "(the streamer's name is always used)")
+    p.add_argument("--whisper", default="large-v3",
+                   help="faster-whisper model size (tiny/base/small/medium/large-v3; default large-v3, the most accurate)")
     p.add_argument("--no-vertical", action="store_true", help="keep 16:9 instead of 9:16")
     p.add_argument("--layout", choices=["facecam", "blur", "crop"], default="facecam",
                    help="9:16 layout (default facecam: streamer cam in the top third, gameplay below)")
     p.add_argument("--cam", help="facecam box as fractions of the frame x,y,w,h "
                    "(default: auto-detect, remembered per streamer)")
-    p.add_argument("--cam-side", choices=["right", "left"], default="right",
-                   help="which facecam to use if the stream shows several (default right)")
+    p.add_argument("--cam-side", choices=["largest", "right", "left"], default="largest",
+                   help="which facecam to use if the stream shows several "
+                        "(default largest: the streamer's own cam is usually the biggest)")
+    p.add_argument("--one-cam", action="store_true",
+                   help="use one facecam box for the whole stream instead of finding it in "
+                        "each clip (layouts often change between lobby, game and dashboard)")
     p.add_argument("--redetect-cam", action="store_true", help="ignore the remembered facecam box")
     p.add_argument("--max-height", type=int, default=1080, help="max source resolution to download")
     p.add_argument("--full-download", action="store_true",
@@ -176,8 +189,8 @@ def find_cam(args, url, local, info, streamer, ranges, work):
         return None
     length = sum(b - a for a, b in spans)
     times = []
-    for k in range(8):  # 8 stills spread over the analyzed footage
-        pos = length * (k + 0.5) / 8
+    for k in range(16):  # 16 stills spread over the analyzed footage
+        pos = length * (k + 0.5) / 16
         for a, b in spans:
             if pos < b - a:
                 times.append(a + pos)
@@ -254,7 +267,8 @@ def main(argv=None):
             raw, off = download.download_audio(url, sub, a, b, info)
             wav = audio.to_wav(raw, sub / "audio.wav")
             raw.unlink(missing_ok=True)
-            pieces.append((wav, int(round(off)), audio.loudness_per_second(wav)))
+            # exact start time: rounding it would shift transcripts/captions by up to 0.5 s
+            pieces.append((wav, float(off), audio.loudness_per_second(wav)))
     elif not local.exists():
         sys.exit(f"error: {local} not found (and it doesn't look like a URL or "
                  f'"streamer category date")')
@@ -315,11 +329,12 @@ def main(argv=None):
 
     # 3. detect: score each analyzed piece, then put it on the VOD clock -----
     from .chat import chat_series
-    total = max(off + len(l) for _, off, l in pieces)
+    total = max(int(round(off)) + len(l) for _, off, l in pieces)
     total = max(total, int(info.get("duration") or 0) + 1)
     score = np.zeros(total)
     parts = {}
-    for _, off, loud in pieces:
+    for _, off_exact, loud in pieces:
+        off = int(round(off_exact))  # per-second score arrays
         chat_arrays = None
         if msgs:
             chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs],
@@ -359,16 +374,39 @@ def main(argv=None):
     words_by_moment = {}
     if args.ai or args.captions:
         from . import transcribe
+        # names fix near-miss spellings in the transcript (e.g. "Lacey" -> "Lacy")
+        import re as _re
+        names = [w for w in _re.findall(r"[A-Za-z][A-Za-z']+", f"{args.vocab or ''} {streamer}")
+                 if len(w) >= 3]
+        names = list(dict.fromkeys(w if not w.isupper() else w.capitalize() for w in names))
         for i, m in enumerate(moments):
             log(f"transcribing {i + 1}/{len(moments)} @ {fmt_ts(m.peak)}")
             wav, off = next(((w, o) for w, o, l in pieces if o <= m.peak < o + len(l)), (None, 0))
             if wav is None:
                 continue
-            segs, words = transcribe.transcribe_window(wav, m.start - off, m.end - off, work, args.whisper)
+            segs, words = transcribe.transcribe_window(wav, m.start - off, m.end - off, work,
+                                                       args.whisper, names=names)
             segs = [(a + off, b + off, t) for a, b, t in segs]
             words = [(a + off, b + off, t) for a, b, t in words]
             m.transcript = " ".join(t for _, _, t in segs)
             words_by_moment[id(m)] = (segs, words)
+        if args.captions and not args.no_speakers:
+            from . import speakers
+            try:
+                embed = speakers.Embedder(log)
+                log("learning the streamer's voice...")
+                voices = speakers.learn(pieces, embed, log)
+                for m in moments:
+                    if id(m) not in words_by_moment:
+                        continue
+                    wav, off = next(((w, o) for w, o, l in pieces if o <= m.peak < o + len(l)))
+                    segs, words = words_by_moment[id(m)]
+                    lab = speakers.label_words(wav, off, words, voices, embed, segs)
+                    words_by_moment[id(m)] = (segs, lab)
+                    m.speakers = [{"t": round(w[0], 2), "word": w[2], "primary": w[3],
+                                   "margin": round(w[4], 3)} for w in lab]
+            except Exception as e:
+                log(f"speaker detection failed ({e}); captions will be one colour")
     if args.ai:
         from .llm import Judge
         from .chat import top_messages
@@ -421,7 +459,9 @@ def main(argv=None):
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
                                          work / f"cap_{i}.ass", not args.no_vertical,
-                                         seam=cam is not None)
+                                         seam=cam is not None,
+                                         primary_color=args.primary_color,
+                                         secondary_color=args.secondary_color)
         if local:
             src, offset = local, 0.0
         else:
@@ -430,12 +470,26 @@ def main(argv=None):
             s0 = max(0.0, m.start - pad)
             src, offset = download.download_section(url, s0, m.end + pad, work / f"sec_{i}.mp4",
                                                     args.max_height, info)
+        clip_cam = cam
+        if cam is not None and not args.cam and not args.one_cam:
+            from . import facecam
+            ts = [m.start + (m.end - m.start) * (k + 0.5) / 6 for k in range(6)]
+            frames = sample_frames(None, src, None, [t - offset for t in ts], work, args.max_height)
+            box = facecam.detect(frames, args.cam_side)
+            if box and not facecam.same_cam(box, cam):  # layout changed in this clip
+                clip_cam = box
+                if any(abs(a - b) > 0.02 for a, b in zip(box, cam)):
+                    log(f"  facecam moved in this clip: x={box[0]:.0%} y={box[1]:.0%} "
+                        f"w={box[2]:.0%} h={box[3]:.0%}")
+        m.cam = list(clip_cam) if clip_cam else None
         log(f"rendering {name}")
         render.render(src, dst, m.start, m.end, vertical=not args.no_vertical,
-                      layout=args.layout if cam or args.layout != "facecam" else "blur",
-                      cam=cam, captions=caps, src_offset=offset)
+                      layout=args.layout if clip_cam or args.layout != "facecam" else "blur",
+                      cam=clip_cam, captions=caps, src_offset=offset)
         if not local:
             src.unlink(missing_ok=True)
+    report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
+    (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     log(f"done → {out_dir.resolve()}")
     if not args.keep_work:
         import shutil

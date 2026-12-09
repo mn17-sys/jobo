@@ -18,6 +18,8 @@ class Moment:
     reason: str = ""
     ai_score: float | None = None
     transcript: str = ""
+    speakers: list = field(default_factory=list)  # per caption word: who said it
+    cam: list | None = None  # facecam box used for this clip (fractions x, y, w, h)
 
     def to_dict(self):
         return asdict(self)

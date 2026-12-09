@@ -5,5 +5,7 @@ chat-downloader>=0.2.8
 opencv-python-headless>=4.8,<5
 # optional: transcripts + captions
 faster-whisper>=1.0
+# optional: tell the streamer's voice from teammates' (caption colours)
+sherpa-onnx>=1.10
 # optional: AI reranking + titles
 anthropic>=2.0
