@@ -53,6 +53,11 @@ def parse_args(argv=None):
                    help="how much chat spamming W boosts a moment (0 = ignore)")
     p.add_argument("--only-w", action="store_true",
                    help="only clip moments where chat is spamming W")
+    p.add_argument("--keep-gift-hype", action="store_true",
+                   help="don't discount chat hype that follows gifted subs / bits / donations")
+    p.add_argument("--no-look", action="store_true",
+                   help="skip the quick look at each candidate's gameplay (frozen screens "
+                        "like menus/dashboards rank lower)")
     p.add_argument("--range", help="only analyze part of the VOD, e.g. 1:30:00-3:00:00 or 0-45:00")
     p.add_argument("--chat-file", help="chat JSON to use instead of downloading: a TwitchDownloaderCLI "
                    "chatdownload file, or a list of {t, msg}")
@@ -388,7 +393,8 @@ def main(argv=None):
             chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs],
                                       len(loud), targets)
         sc, pa = detect.build_score(loud, chat_arrays, chat_delay=args.chat_delay,
-                                    w_wspam=args.w_weight)
+                                    w_wspam=args.w_weight,
+                                    discount_support=not args.keep_gift_hype)
         score[off:off + len(sc)] = sc
         for k, v in pa.items():
             parts.setdefault(k, np.zeros(total))[off:off + len(v)] = v
@@ -397,7 +403,8 @@ def main(argv=None):
         for a, b in ranges:
             mask[(a or 0):(b or total)] = True
         score = np.where(mask, score, -np.inf)
-    n_cand = args.candidates or (args.top * 3 if args.ai else args.top)
+    look = not args.no_look and not args.chat_only and not args.ai
+    n_cand = args.candidates or (args.top * 3 if args.ai else args.top * 2 if look else args.top)
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
                                   pre=args.pre, post=args.post, min_len=args.min_len,
                                   max_len=args.max_len,
@@ -417,6 +424,25 @@ def main(argv=None):
     if not moments:
         log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
         return
+    for m in moments:  # say when gifted subs / bits took the air out of chat's reaction
+        sf = m.signals.get("support_factor", 1.0)
+        if sf < 0.8:
+            m.notes.append(f"chat hype discounted {1 - sf:.0%}: it followed gifted subs/bits")
+    if look:
+        from . import visual
+        log(f"taking a quick look at the gameplay in {len(moments)} candidate moments...")
+        for k, m in enumerate(moments):
+            try:
+                m.look = visual.check(url, local, info, m.start, m.end, work, k)
+            except Exception as e:
+                log(f"  couldn't look at {fmt_ts(m.start)} ({e})")
+            pen = visual.penalty(m.look)
+            m.signals["look_factor"] = 1 - pen
+            if pen >= 0.05:
+                m.score *= 1 - pen
+                m.notes.append(f"screen frozen {m.look['still']:.0%} of the clip "
+                               f"(menu/dashboard?): score -{pen:.0%}")
+        moments = detect.select(moments, args.top, args.spike_share)
     log(f"{len(moments)} candidate moments")
 
     # 4. transcripts + AI rerank -------------------------------------------
@@ -485,6 +511,8 @@ def main(argv=None):
         print(f"{i:2d}. {fmt_ts(m.start)} - {fmt_ts(m.end)}  [{m.kind:<5}] "
               f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}"
               f"{spike_note(m)}  {label}")
+        for note in m.notes:
+            print(f"      - {note}")
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     np.save(work / "score.npy", score) if args.keep_work else None
