@@ -23,6 +23,7 @@ class Moment:
     source: str = "score"  # "score" (all signals) or "chat spike" (message-rate burst)
     look: dict | None = None  # visual check of the gameplay (see visual.py)
     notes: list = field(default_factory=list)  # plain-words reasons the score was adjusted
+    file: str = ""  # rendered clip's file name
 
     def to_dict(self):
         return asdict(self)
@@ -225,9 +226,6 @@ def select(moments, top_k, spike_share=0.4):
     left = [m for m in moments if m not in got]
     left.sort(key=lambda m: m.signals.get("spike", 0) * m.signals.get("look_factor", 1), reverse=True)
     for m in left[:n_spike]:
-        if m.source != "chat spike":
-            m.source = "chat spike"
-            if m.kind not in ("W",):
-                m.kind = "hype"
+        m.source = "chat spike"
         got.append(m)
     return sorted(got, key=lambda m: m.score, reverse=True)

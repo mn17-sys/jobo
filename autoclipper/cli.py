@@ -60,6 +60,8 @@ def parse_args(argv=None):
     p.add_argument("--no-look", action="store_true",
                    help="skip the quick look at each candidate's gameplay (frozen screens "
                         "like menus/dashboards rank lower)")
+    p.add_argument("--no-learn", action="store_true",
+                   help="don't use your ratings (ratings.csv) to rank the picks")
     p.add_argument("--range", help="only analyze part of the VOD, e.g. 1:30:00-3:00:00 or 0-45:00")
     p.add_argument("--chat-file", help="chat JSON to use instead of downloading: a TwitchDownloaderCLI "
                    "chatdownload file, or a list of {t, msg}")
@@ -262,6 +264,10 @@ def find_cam(args, url, local, info, streamer, ranges, work):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "rate":  # python -m autoclipper rate <folder> [scores...]
+        from . import ratings
+        return ratings.main(argv[1:])
     args = parse_args(argv)
     if args.chat_only:
         args.analyze_only = True
@@ -444,6 +450,14 @@ def main(argv=None):
                 m.score *= 1 - pen
                 m.notes.append(f"screen frozen {m.look['still']:.0%} of the clip "
                                f"(menu/dashboard?): score -{pen:.0%}")
+    if not args.no_learn and not args.ai:
+        from . import ratings
+        rows = ratings.load()
+        bonus = ratings.learn(rows, query_streamer or streamer)
+        if bonus:
+            log(ratings.describe(bonus, len(rows)))
+            ratings.apply(moments, bonus, rows, (info or {}).get("id", ""))
+    if (look or not args.no_learn) and not args.ai:
         moments = detect.select(moments, args.top, args.spike_share)
     log(f"{len(moments)} candidate moments")
 
@@ -520,6 +534,13 @@ def main(argv=None):
     np.save(work / "score.npy", score) if args.keep_work else None
     if msgs:
         write_review(out_dir / "review.md", title, streamer, url, moments, msgs, args.chat_delay)
+    stream_date = ""
+    if query_streamer:
+        from . import find
+        stream_date = f"{find.parse_query(args.source)[2]:%Y-%m-%d}"
+    feat_args = (out_dir, query_streamer or streamer, stream_date, info.get("id", "") if info else "")
+    from . import ratings as _ratings
+    _ratings.write_features(*feat_args, moments)
     if args.analyze_only:
         log(f"wrote {out_dir / 'highlights.json'}" + (f" and {out_dir / 'review.md'}" if msgs else ""))
         return
@@ -535,6 +556,7 @@ def main(argv=None):
     for i, m in enumerate(moments, 1):
         name = f"{i:02d}_{fmt_ts(m.start).replace(':', '-')}_{slugify(m.title or m.kind)}.mp4"
         dst = out_dir / name
+        m.file = name
         caps = None
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
@@ -574,7 +596,8 @@ def main(argv=None):
             src.unlink(missing_ok=True)
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
-    log(f"done → {out_dir.resolve()}")
+    _ratings.write_features(*feat_args, moments)
+    log(f"done → {out_dir.resolve()}  (rate them: python -m autoclipper rate \"{out_dir}\")")
     if not args.keep_work:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
