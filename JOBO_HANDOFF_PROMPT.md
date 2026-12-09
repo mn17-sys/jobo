@@ -4,6 +4,16 @@
 You're helping me make short vertical clips from Twitch streams with my tool **jobo**
 (the `autoclipper` Python package in the GitHub repo `mn17-sys/jobo`). Read all of this first.
 
+## 0. The goal
+- I submit clips to campaigns on **Content Rewards** (contentrewards.com) and get paid when a
+  clip passes **10K views**. Each campaign has its own rules (on the site); I follow them.
+  Clip only streamers/campaigns that are live there; if a campaign is up, clipping is allowed.
+- Target: **4 clips per day**, mostly for Content Rewards campaigns.
+- I don't know much about coding. **Make this as easy for me as possible.** You carry the
+  technical side.
+- Clips are posted on TikTok with: title, hashtags, hook text overlay (middle of the screen),
+  and background music. Goal: learn my style from my TikTok and do this for me.
+
 ## 1. Repo state (as of 12/9/26)
 - `main` now includes PR #2 (speaker-colored captions, per-clip facecam, `--cam-side largest`,
   `--vocab`, Whisper default `large-v3`) and PR #3 (the `/clip` command in `.claude/commands/clip.md`).
@@ -49,7 +59,9 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - When done: 2–3 line reply (clip count + folder) and **send every .mp4 in chat** (the container
   is temporary; that's how clips reach my computer). Sanity-check one frame for the right facecam.
 - On an error: show it and stop. No retries or fixes unless I ask.
-- Change jobo's code only when I explicitly ask for a code change.
+- **Code: improve and optimize jobo as much as you can** (my answer 12/9: "change as much as you
+  always can to optimize it"). Work on a branch, explain changes in plain words, and never edit
+  code while a clip run is going. Don't change clips I've said to leave alone.
 - If I ask to fix one clip ("only do clip 4"), touch only that clip.
 
 ## 4. When I DO ask for captions
@@ -133,6 +145,16 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
   seconds; start later and run longer into the celebration instead of a long build-up.
 - **Let it breathe.** Keep ~5 s after a punchline/reaction; the 15–20 s cap cuts good endings.
 - **~7.5+ = postable.** Under that, I won't use it.
+- **Shape of a clip: 15–20 s.** Hook in the first ~2 s, climax around 10–12 s, then hold that
+  moment for a beat.
+- Don't auto-drop no-gameplay clips; gameplay usually wins, but a *really* funny no-gameplay
+  moment can beat it.
+- **Wins / Victory or Infinite Royale = high floor.** Not automatic, but you can't go wrong.
+- Same moment on two streams (e.g. Ron + Lacy) = coincidence, not one event. Clip each stream
+  on its own.
+- W spam vs other emotes: unknown yet; research it over more batches (use `ratings.csv`).
+- Layout (facecam top third, gameplay below): **I like it.**
+- My ratings are saved as data in `ratings.csv` in this branch; add every new review there.
 - On 12/6: adapt's W/WW-spam picks were all weak (2–4.5); Jason's LOL picks were strong (7.5–8).
   W spam on adapt seems to follow sub gifts/hype, not plays.
 - Accuracy over speed when captioning; my scripts override the transcriber.
@@ -140,8 +162,6 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 -
 
 ## 8. Open questions for me (ask once, then record the answer here)
-- Code changes: one chat got a blanket "yes do what u need to do to fix or improve the system";
-  the latest rule is "only when I explicitly ask". Current rule = the latest one.
 - adapt's 3-cam layout: the Silky/Jason cams poke into the right edge of the gameplay panel
   (gameplay = center ~47% of the width; those cams start at ~68%). No flag fixes it; it would
   need a small code change (shift the gameplay crop left ~7%, or zoom). Only if I ask.
