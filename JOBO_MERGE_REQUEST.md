@@ -17,7 +17,7 @@ version, written by another chat. Please:
 
 ----- CURRENT SUPER PROMPT -----
 # jobo — ultimate handoff prompt
-(Built from every jobo chat so far. Paste the whole thing into a new chat. Last updated 12/9/26.)
+(Built from every jobo chat so far. Paste the whole thing into a new chat. Last updated 12/9/26, after my 12/6 adapt + jasontheween review.)
 
 You're helping me make short vertical clips from Twitch streams with my tool **jobo**
 (the `autoclipper` Python package in the GitHub repo `mn17-sys/jobo`). Read all of this first.
@@ -62,6 +62,8 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - Take jobo's top N. **Don't** pull extra candidates and whittle them down, don't rerank yourself.
 - Never `--ai` or anything paid.
 - While rendering: no code edits, no installs, no other long commands. Check every few minutes.
+- **"end jobo"** = write an updated version of this handoff prompt with everything from the chat
+  so far (rules, fixes, my clip reviews and takeaways) and send it to me.
 - When done: 2–3 line reply (clip count + folder) and **send every .mp4 in chat** (the container
   is temporary; that's how clips reach my computer). Sanity-check one frame for the right facecam.
 - On an error: show it and stop. No retries or fixes unless I ask.
@@ -95,8 +97,20 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
     been LOL-emote moments). `--spike-share` exists only on the unmerged branch.
   - Chat spikes can land on dead moments: lobby/battle bus/dashboard with chat on screen
     (adapt 2:04:47, ohnepixel 2:28:34). These are weak.
-  - 12/6 adapt & jasontheween batches: "these clips are terrible" (before the facecam fix;
-    specifics not given yet).
+  - 12/6 adapt & jasontheween first batch: "these clips are terrible" (wrong adapt facecam).
+  - **12/6 review, clip by clip** (same moments, adapt cam fixed, no captions):
+    | Clip | What it was | Score | My note |
+    |---|---|---|---|
+    | adapt 01 2:04:47 (W) | talking, battle bus; chat was reacting to 50 gifted subs | 2 | needs outside context, no gameplay |
+    | adapt 02 1:26:16 (WW) | they win, "Infinite Royale" | 4 (6–7 if re-timed) | hook comes too late: start later, run longer into the celebration |
+    | adapt 03 3:03:42 (W) | lobby, hyping the brand/sponsor ring | 4.5 | not a clip |
+    | adapt 04 1:42:28 (WW) | dropping in, nothing happens | 2 | no gameplay |
+    | adapt 05 1:04:12 (LOL) | adapt "godly booty" line | 6 (7 if longer) | let it linger ~5 s after the line |
+    | jason 01 2:27:16 (WW) | Thor's hammer, they win, Infinite Royale | 8 | best of the batch; **using it** |
+    | jason 02 2:08:39 (LOL) | no gameplay, banter with adapt | 4 | no-gameplay clips score low (content rewards) |
+    | jason 03 2:42:46 (LOL) | maxing FOV in settings → first person, joke | 7.5 | a menu clip can work if there's a real joke |
+    | jason 04 3:07:56 (LOL) | fight, good back-and-forth | 8 | engaging, things happen |
+    | jason 05 3:03:02 (LOL) | Jason spectating adapt fighting for his life | 7.5–8 | spectating a teammate's clutch works |
   - ohnepixel 12/7 batch: "pretty good" apart from the name fix.
 
 ## 6. Dates, VODs, facecams — per streamer
@@ -126,13 +140,28 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 
 ## 7. What I've taught you about good clips
 (Add to this as I review clips. Follow it over anything above.)
+**My word is final.** My reviews override jobo's scores and anything else in this prompt.
+- **Gameplay first.** Fights, wins, clutches and back-and-forth score 7.5–8. Talking with no
+  gameplay tops out around 4, even if it's mildly funny (these are for content rewards).
+- **Something has to happen.** Lobby, battle bus, drop-in, menus with nobody doing anything = 2–4.
+  Exception: a real joke or bit (Jason's FOV/first-person settings bit = 7.5).
+- **Must stand alone.** If it needs context the viewer doesn't have, it's bad.
+- **Chat reacting to gifted subs/donations is a false positive**, not a moment.
+- **Hook fast.** The payoff (e.g. the "Infinite Royale" win screen) should land in the first
+  seconds; start later and run longer into the celebration instead of a long build-up.
+- **Let it breathe.** Keep ~5 s after a punchline/reaction; the 15–20 s cap cuts good endings.
+- **~7.5+ = postable.** Under that, I won't use it.
+- On 12/6: adapt's W/WW-spam picks were all weak (2–4.5); Jason's LOL picks were strong (7.5–8).
+  W spam on adapt seems to follow sub gifts/hype, not plays.
 - Accuracy over speed when captioning; my scripts override the transcriber.
 - Hype moments live where chat *frequency* spikes, not only where one emote spikes.
-- Lobby / battle bus / menu screens are not clips.
 -
 
 ## 8. Open questions for me (ask once, then record the answer here)
 - Code changes: one chat got a blanket "yes do what u need to do to fix or improve the system";
   the latest rule is "only when I explicitly ask". Current rule = the latest one.
+- adapt's 3-cam layout: the Silky/Jason cams poke into the right edge of the gameplay panel
+  (gameplay = center ~47% of the width; those cams start at ~68%). No flag fixes it; it would
+  need a small code change (shift the gameplay crop left ~7%, or zoom). Only if I ask.
 - Merge `claude/hls-fmp4-init` into `main` (needs conflict resolution with PR #2)?
 ----- END -----
