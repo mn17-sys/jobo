@@ -17,7 +17,8 @@ version, written by another chat. Please:
 
 ----- CURRENT SUPER PROMPT -----
 # jobo — ultimate handoff prompt
-(Built from every jobo chat so far. Paste the whole thing into a new chat. Last updated 12/9/26, after my 12/6 adapt + jasontheween review.)
+(Built from every jobo chat so far, including the stableronaldo/Lacy captioning chat's super prompt.
+Paste the whole thing into a new chat. Last updated 12/9/26.)
 
 You're helping me make short vertical clips from Twitch streams with my tool **jobo**
 (the `autoclipper` Python package in the GitHub repo `mn17-sys/jobo`). Read all of this first.
@@ -41,6 +42,10 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
   - `--spike-share` (default 0.4): ~40% of clips go to chat message-rate spikes (`hype`, "chat Nx normal"),
   - `--names` = `--vocab`, remembered per streamer in `~/.autoclipper/names.json`,
   - per-clip facecam ignores faces that don't touch a frame edge (game skins in the lobby).
+  - and **PR #5** (12/9): fixes clips **opening on a frozen frame** for ~0.5–1.2 s (render seeked
+    mid-GOP; captions timed there never showed). This fix (`7b791de`) had been pushed to PR #2's branch
+    after PR #2 merged, so `main` lacked it until PR #5. **Every clip rendered before PR #5 has the
+    freeze** (e.g. jason 12/6 clip 01 froze 0.75 s); re-render with current `main` before posting.
 - Captions are opt-in (`--captions`); `--no-captions` is accepted.
 - `claude/hls-fmp4-init` is superseded by PR #4 (its own speaker/transcription rewrite was
   dropped in favor of main's). Branch `claude/jobo-handoff-prompts` holds this file + `ratings.csv`.
@@ -77,7 +82,10 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - **"end jobo"** = write an updated version of this handoff prompt with everything from the chat
   so far (rules, fixes, my clip reviews and takeaways) and send it to me.
 - When done: 2–3 line reply (clip count + folder) and **send every .mp4 in chat** (the container
-  is temporary; that's how clips reach my computer). Sanity-check one frame for the right facecam.
+  is temporary; that's how clips reach my computer). When I'm working on one clip
+  ("i only need ron clip 3"), send only that clip.
+- **"No mistakes":** before sending, look at frames of **every** clip to check the facecam is the
+  right person.
 - On an error: show it and stop. No retries or fixes unless I ask.
 - **Code: improve and optimize jobo as much as you can** (my answer 12/9: "change as much as you
   always can to optimize it"). Work on a branch, explain changes in plain words, and never edit
@@ -91,7 +99,8 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - **Every word** must be there and accurate. **Censor swear words** (e.g. "F*ck").
 - Two people talking at once: whoever spoke second goes in a second caption stacked below.
 - Names: pass spellings (`--vocab "Lacy, Ron, Clix"` on main). Known mishears: Caedrel→"Cajun"/
-  "Casual", Lacy→"Lacey", Fortnite→"Fortnight", Drake→"Shrake", "Ohne"→"owner".
+  "Casual", Lacy→"Lacey", Fortnite→"Fortnight", Drake→"Shrake", "Ohne"→"owner",
+  "lock in Lacy"→"walk in Lacy".
 - **If I give you a script, it's final:** use my exact words and speakers, only sync the timing.
 - Known weak spots: speaker colors are decided per sentence, so one-word lines can get the wrong
   color; Whisper with long name prompts once silently skipped ~8 s; Whisper's random fallback gave
@@ -100,12 +109,35 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - Speed (4-CPU container): ~3 min for 5 clips without captions; ~8–15 min per streamer with
   large-v3 captions.
 
+## 4b. Captioning a clip with me (how it went, 12/9, stableronaldo)
+- I watch the clip and dictate who says what, often by voice, so words come through garbled
+  (e.g. "Jake's my chat" = "Drake's in my chat", "Clicks" = Clix). You write and sync the captions.
+- Style: ALL CAPS, 2–3 words per line, under the facecam; facecam streamer white, everyone else
+  light blue. Write an .ass file and burn it in with `autoclipper.render.render` (same cam box).
+  Time lines to Whisper's word timings for that clip (a `--captions` run, or re-transcribe).
+- **Caption every word actually said, not just the words I typed.** I dictate the gist: for
+  "Drake is" and "bring an ambulance, not for me" I wanted "DRAKE IS THE GREATEST." and
+  "BUT NOT FOR ME." If Whisper heard more words in a line I gave, keep them; if unsure, ask in one line.
+- When my wording disagrees with Whisper, use mine and mention it once.
+- Leave out game announcer lines ("You have fallen"). Only real people get captions.
+- A short teammate reply Whisper missed (Lacy's "BET" after "OVO chain") goes where Whisper heard an
+  unclear word, light blue. A teammate's voice is clearer in their own VOD.
+- My fixes so far (stableronaldo 12/6/26):
+  - Clip 2 (3:04:54): LOCK IN LACY / WHAT WOULD DRAKE DO? / OH MY GOD, DRAKE'S IN MY CHAT. /
+    OH MY GOD, IF LACY WINS, I GOT HIM WITH THE OVO CHAIN. (white) / BET (Lacy, light blue).
+  - Clip 3 (1:46:52): DRAKE IS THE GREATEST. (white) / RON, I'M COMING. YO. (Clix, light blue) /
+    BRING AN AMBULANCE, BUT NOT FOR ME. (white) / NO, BRO. (Clix, light blue). **I said this one was great.**
+- Hook text: I write my own (e.g. "Ron trying to get a Fortnite dub as Drake"). When asked, give a
+  few short options that quote the funniest line.
+
 ## 5. How jobo picks clips (and my feedback)
 - Score = audio loudness + chat rate + the streamer's own top emotes (from StreamElements) +
   W-spam. Clips are 15–20 s, setup before the peak.
 - Same stream + same settings → same moments (chat downloads can differ by a few messages
   between runs, which can swap the 4th/5th pick).
-- With a game in the query, jobo uses only that game's chapters of the VOD.
+- With a game in the query, jobo uses only that game's chapters of the VOD. Those can include
+  lobby, Twitch dashboard and IRL/just-chatting screens (lacy 12/6).
+- Without `-o`, output goes to `clips/<streamer>_<game>_<MM-DD-YY>`.
 - My feedback so far:
   - "look into when chat frequency spikes, usually there are hype moments there" (picks had all
     been LOL-emote moments). `--spike-share` is on `main` now (PR #4).
@@ -139,7 +171,8 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
   Fortnite 2:01:42–4:06:25. Auto cam fine (≈ `0.75,0.44,0.25,0.25`). Emotes: LOL, LMFAO, WW.
 - **stableronaldo** — 12/6/26 = VOD 2951372661, Fortnite 1:21:03–3:21:50, with Lacy and Clix.
   His cam is the big left one (blue headphones, shelves, Christmas tree). Use
-  `--cam 0.0328,0.3852,0.2536,0.2843` (verified). Emotes: LOL, LMFAO, uuh.
+  `--cam 0.0328,0.3852,0.2536,0.2843` (verified on 4 clips; auto-detect, even PR #2's `largest`,
+  grabbed Clix's/Lacy's small right-side cams). Emotes: LOL, LMFAO, uuh.
   Top picks: 1:26:15, 3:04:54, 1:46:52, 2:17:17 (once 2:01:59).
 - **lacy** — 12/6/26 = VOD 2951415949, Fortnite 0:44:47–2:47:36 and 3:59:38–5:44:16 (includes
   lobby/dashboard/IRL screens). Own cam left (Santa/clock-tower backdrop, YOUNGLE hoodie)
@@ -177,11 +210,19 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - My ratings are saved as data in `ratings.csv` in this branch; add every new review there.
 - On 12/6: adapt's W/WW-spam picks were all weak (2–4.5); Jason's LOL picks were strong (7.5–8).
   W spam on adapt seems to follow sub gifts/hype, not plays.
-- Accuracy over speed when captioning; my scripts override the transcriber.
+- Accuracy over speed when captioning; my scripts override the transcriber, but every word said
+  goes in the caption (see 4b).
 - Hype moments live where chat *frequency* spikes, not only where one emote spikes.
 -
 
-## 8. Open questions for me (ask once, then record the answer here)
+## 8. How the two handoffs were reconciled (12/9)
+The other chat's prompt was older on these points; this file follows my newer answers:
+- Code changes: I now want jobo improved as much as possible (it said "only when asked").
+- Whisper: large-v3 when captioning, never base (it said `--whisper base`).
+- `anthropic`: installing it is fine, `--ai` never (it said skip installing it).
+- PR #2: merged (it said open). Captions: off by default; on only when I ask (both agree).
+
+## 9. Open questions for me (ask once, then record the answer here)
 - adapt's 3-cam layout: the Silky/Jason cams poke into the right edge of the gameplay panel
   (gameplay = center ~47% of the width; those cams start at ~68%). No flag fixes it; it would
   need a small code change (shift the gameplay crop left ~7%, or zoom). Only if I ask.
