@@ -190,12 +190,31 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - W spam vs other emotes: unknown yet; research it over more batches (use `ratings.csv`).
 - Layout (facecam top third, gameplay below): **I like it.**
 - My ratings are saved as data in `ratings.csv` in this branch; add every new review there.
+  Platform stats per clip go in `performance.csv` (pull with the Windsor.ai connector).
 - On 12/6: adapt's W/WW-spam picks were all weak (2–4.5); Jason's LOL picks were strong (7.5–8).
   W spam on adapt seems to follow sub gifts/hype, not plays.
 - Accuracy over speed when captioning; my scripts override the transcriber, but every word said
   goes in the caption (see 4b).
 - Hype moments live where chat *frequency* spikes, not only where one emote spikes.
--
+
+### 7b. What the view data says (12/9, 6 posted clips; numbers in `performance.csv`)
+Best: Lacy OVO chain (TT 664 views, 37 likes). Best retention: Ron as Drake (Reels 79% avg watch),
+Ohnepixel ghosts (TT 66%). Plain-action clips (zipline outplay, fighting for their lives, fighting
+to save) were weakest wherever they were shown.
+- **One-line story + a name people know beats plain gameplay.** Winners had a bit, line or stake
+  (Drake's OVO chain, Ron as Drake, "seeing ghosts"). Gameplay is still the base, but a fight with
+  nothing said or at stake performs like filler. When picking, ask "what's the one-line title?" If
+  it's only "epic fight", rank it lower.
+- **First 3 s decide it.** Start on the action or the line. Ghosts kept 73% at 3 s; Caedrel-saving
+  lost 53% on Reels in the first 3 s.
+- **Tease the payoff in the hook text, land it late, hold it.** 32% of Lacy's likes came at second
+  16, when the OVO-chain line landed.
+- **Shorter beats padded.** 16 s with no dead air (Ron) kept 79%.
+- **Zero views ≠ bad clip.** If TikTok's source is ~100% "Personal Profile", it was never sent to
+  For You. YT stopped showing everything after the first Short. Space posts out on new accounts.
+- **12/9 composite (my score + data), in `ratings.csv`:** jason 01 win 8, jason 03 FOV bit 8 (up),
+  jason 04 fight 7 (down), jason 05 spectating 7 (down), adapt 05 "godly booty" 6.5 (up), rest
+  unchanged (adapt 02 4, jason 02 4, adapt 03 4, adapt 01 2, adapt 04 2).
 
 ## 8. How the two handoffs were reconciled (12/9)
 The other chat's prompt was older on these points; this file follows my newer answers:
