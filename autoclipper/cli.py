@@ -268,6 +268,9 @@ def main(argv=None):
     if argv and argv[0] == "rate":  # python -m autoclipper rate <folder> [scores...]
         from . import ratings
         return ratings.main(argv[1:])
+    if argv and argv[0] == "hook":  # python -m autoclipper hook <clip.mp4> "text"
+        from . import post
+        return post.main(argv[1:])
     args = parse_args(argv)
     if args.chat_only:
         args.analyze_only = True
@@ -597,6 +600,12 @@ def main(argv=None):
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     _ratings.write_features(*feat_args, moments)
+    try:
+        from . import post
+        game = find.parse_query(args.source)[1] if query_streamer else None
+        post.write_post(out_dir, moments, query_streamer or streamer, game)
+    except Exception as e:
+        log(f"couldn't write post.txt ({e})")
     log(f"done → {out_dir.resolve()}  (rate them: python -m autoclipper rate \"{out_dir}\")")
     if not args.keep_work:
         import shutil
