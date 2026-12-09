@@ -1,7 +1,7 @@
 """Find the streamer's facecam box in the stream layout.
 
 Looks for a face that stays in the same place across several frames (a webcam, not a game
-character), picks the one on the requested side, then snaps to the webcam overlay's border
+character), picks the largest (or the one on the requested side), then snaps to the webcam overlay's border
 using edges that persist across frames (game pixels change, the overlay border doesn't).
 Returns the box as fractions of the frame: (x, y, w, h)."""
 import json
@@ -65,7 +65,7 @@ def _edge(profile, lo, hi, border_ok, edge_val, ref):
     return edge_val if border_ok else None
 
 
-def detect(frames, side="right"):
+def detect(frames, side="largest"):
     import cv2
     if not frames:
         return None
@@ -73,8 +73,6 @@ def detect(frames, side="right"):
     cands = _cluster(_faces(frames), len(frames))
     if not cands:
         return None
-    key = (lambda c: c[1][0]) if side == "right" else (lambda c: -c[1][0])
-    _, (fx, fy, fw, fh) = max(cands, key=key)
 
     gx = np.zeros((H, W), np.float32)
     gy = np.zeros((H, W), np.float32)
@@ -85,6 +83,18 @@ def detect(frames, side="right"):
     gx /= len(frames)
     gy /= len(frames)
 
+    if side == "largest":
+        # the streamer's own cam is the biggest overlay. Compare whole cam boxes, not faces:
+        # a teammate sitting close to their camera has a big face in a small corner cam.
+        boxes = [_snap(*b, gx, gy, W, H) for _, b in cands]
+        return max(boxes, key=lambda b: b[2] * b[3])
+    key = (lambda c: c[1][0]) if side == "right" else (lambda c: -c[1][0])
+    _, (fx, fy, fw, fh) = max(cands, key=key)
+    return _snap(fx, fy, fw, fh, gx, gy, W, H)
+
+
+def _snap(fx, fy, fw, fh, gx, gy, W, H):
+    """Grow a face box out to the webcam overlay's border."""
     # An overlay border is a long straight line: use the MEDIAN over the band, so a column
     # only scores if the edge runs through most of it (room objects / game details don't).
     r0, r1 = max(0, int(fy - 0.5 * fh)), min(H, int(fy + 1.5 * fh))
@@ -109,6 +119,12 @@ def detect(frames, side="right"):
         return _fallback(fx, fy, fw, fh, W, H)
     pad = 2  # trim the overlay's border line itself
     return _frac(left + pad, top + pad, w - 2 * pad, h - 2 * pad, W, H)
+
+
+def same_cam(a, b):
+    """True if box a's centre lies inside box b (same webcam, maybe measured differently)."""
+    cx, cy = a[0] + a[2] / 2, a[1] + a[3] / 2
+    return b[0] <= cx <= b[0] + b[2] and b[1] <= cy <= b[1] + b[3]
 
 
 def _fallback(fx, fy, fw, fh, W, H):

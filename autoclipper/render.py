@@ -12,9 +12,23 @@ def _ass_time(t: float) -> str:
 CAM_H = 640  # facecam layout: top third of 1920
 
 
-def write_captions(words, clip_start, clip_end, path: Path, vertical: bool, seam: bool = False):
+def ass_color(name_or_hex: str) -> str:
+    """'white', 'lightblue' or '#RRGGBB' -> ASS &HBBGGRR& colour."""
+    named = {"white": "#FFFFFF", "lightblue": "#ADD8E6", "yellow": "#FFFF00",
+             "green": "#00FF00", "red": "#FF0000", "orange": "#FFA500", "pink": "#FFC0CB"}
+    h = named.get(name_or_hex.lower().replace(" ", ""), name_or_hex).lstrip("#")
+    if len(h) != 6:
+        raise ValueError(f"unknown colour {name_or_hex!r}")
+    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
+
+
+def write_captions(words, clip_start, clip_end, path: Path, vertical: bool, seam: bool = False,
+                   primary_color="white", secondary_color="lightblue"):
     """Short-form style captions: 2-3 words at a time, big. seam=True puts them right
-    under the facecam (the usual spot for facecam-on-top shorts); else centered-low."""
+    under the facecam (the usual spot for facecam-on-top shorts); else centered-low.
+    words: (start, end, text) or (start, end, text, is_primary, ...): when speakers are known,
+    a caption never mixes speakers and the facecam streamer is primary_color, others
+    secondary_color."""
     w, h = (1080, 1920) if vertical else (1920, 1080)
     size = 78 if vertical else 64
     align, margin = (8, CAM_H + 60) if (vertical and seam) else (2, int(h * 0.22))
@@ -32,7 +46,11 @@ Format: Layer, Start, End, Style, Text
 """
     words = [x for x in words if x[1] > clip_start and x[0] < clip_end and x[2]]
     lines, chunk = [], []
+    spk = lambda wd: wd[3] if len(wd) > 3 else True
     for wd in words:
+        if chunk and spk(chunk[-1]) != spk(wd):  # speaker change: new caption
+            lines.append(chunk)
+            chunk = []
         chunk.append(wd)
         if len(chunk) >= 3 or wd[2].endswith((".", "!", "?", ",")):
             lines.append(chunk)
@@ -40,10 +58,16 @@ Format: Layer, Start, End, Style, Text
     if chunk:
         lines.append(chunk)
     events = []
-    for ch in lines:
+    cols = {True: ass_color(primary_color), False: ass_color(secondary_color)}
+    for k, ch in enumerate(lines):
         s, e = ch[0][0] - clip_start, ch[-1][1] - clip_start
+        if k + 1 < len(lines):  # never overlap the next caption
+            e = min(e + 0.05, lines[k + 1][0][0] - clip_start)
+        else:
+            e += 0.05
         text = " ".join(x[2] for x in ch).upper().replace("{", "").replace("}", "")
-        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e + 0.05)},Cap,{text}")
+        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,"
+                      f"{{\\c{cols[spk(ch[0])]}}}{text}")
     path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return path
 

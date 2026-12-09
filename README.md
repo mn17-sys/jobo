@@ -46,8 +46,11 @@ python -m autoclipper URL --layout crop                                    # cen
 `clips/highlights.json` lists every chosen moment with timestamps, scores, signal values,
 transcript and AI title/reason.
 
+Captions color the streamer on facecam white and every other voice light blue
+(`--primary-color`, `--secondary-color`, `--no-speakers`).
+
 Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`,
-`--min-gap`, `--chat-delay`, `--whisper medium` for better captions.
+`--min-gap`, `--chat-delay`, `--whisper small` for faster captions.
 
 ## Twitch chat
 

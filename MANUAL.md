@@ -104,9 +104,15 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 
 ### Layout, captions and emotes (defaults)
 - **Layout:** streamer facecam in the top third, gameplay in the bottom two-thirds, 1080×1920.
-  The facecam is found automatically (the right-most cam if there are several) and remembered
-  per streamer. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`.
-- **Captions:** add `--captions` for word-by-word captions just under the facecam.
+  The facecam is found automatically in every clip, so layout changes (lobby, dashboard) are
+  followed. If several cams are on screen (squad streams), the streamer's own cam is the biggest
+  one. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`/`right`.
+- **Captions:** add `--captions` for word-by-word captions just under the facecam. The
+  streamer on facecam is captioned in **white** and every other voice (Discord, duo
+  partners) in **light blue**. The bot learns the streamer's voice from their own VOD.
+  Change the colours with `--primary-color` / `--secondary-color` (a name or `#RRGGBB`), or
+  turn this off with `--no-speakers`. Names in the stream title are used to spell names
+  right; add more with `--vocab "Lacy, Ron, Clix"`.
 - **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
   (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
   highest. Override with `--emotes LOL,GIGACHAD,KEKW`. Twitch chat downloads automatically.
@@ -153,8 +159,9 @@ a strong spike. `clips/highlights.json` has all the details for every clip.
 ## 5. Optional extras
 
 **Captions (`--captions`)** use Whisper speech-to-text, which runs on your computer. The first
-run downloads a model of about 500 MB. Use `--whisper medium` for better accuracy, or
-`--whisper base` for speed.
+run downloads the large-v3 model (about 3 GB), the most accurate one. Use `--whisper small`
+for speed. Speaker colours need `sherpa-onnx` (in requirements.txt); its 26 MB voice model
+downloads on first use.
 
 **AI ranking (`--ai`)** sends each candidate's transcript and chat to Claude. Claude scores it
 out of 10, tightens the start and end, writes a title, and throws out duds. This needs an
