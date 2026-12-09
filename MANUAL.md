@@ -128,6 +128,9 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Scan just part of a long stream | `--range 2:00:00-4:30:00` |
 | Rank from chat alone, without downloading video | `--chat-only` |
 | Burn in TikTok-style captions | `--captions` |
+| Keep swear words uncensored in captions | `--no-censor` (default: f*ck, sh*t...) |
+| Spell names right in captions | `--names "Caedrel, Lacy"` (remembered per streamer) |
+| Rank only on the combined score (no chat-spike picks) | `--spike-share 0` (default 0.4: 40% of clips go to the biggest chat-rate spikes, labeled `hype`, chat Nx normal) |
 | Have Claude rank clips and write titles | `--ai` (see section 5) |
 | Keep the video wide (16:9) | `--no-vertical` |
 | Crop to the middle instead of a blurred background | `--layout crop` |
@@ -183,6 +186,7 @@ few cents.
 | "chat unavailable" on Twitch | Use the TwitchDownloaderCLI step and `--chat-file` |
 | Clips start too late or early | Change `--chat-delay` (default 6; bigger chats lag more, try 8–10) |
 | Clip download errors | Update yt-dlp: `python -m pip install -U yt-dlp` |
+| `trun track id unknown, no tfhd` | Fixed: jobo now fetches the fMP4 init segment some Twitch VODs need |
 | Sub-only or deleted VOD | Can't be downloaded; use your own local copy |
 
 ---

@@ -61,12 +61,20 @@ def parse_args(argv=None):
     p.add_argument("--captions", action="store_true", help="burn in word-by-word captions (Whisper)")
     p.add_argument("--primary-color", default="white",
                    help="caption colour for the streamer on facecam (name or #RRGGBB)")
-    p.add_argument("--secondary-color", default="lightblue",
-                   help="caption colour for every other voice (Discord, duo partner...)")
+    p.add_argument("--secondary-color", default="softblue",
+                   help="caption colour for every other voice (Discord, duo partner...); "
+                        "default softblue (#8FC3E3), a light blue that isn't too bright")
+    p.add_argument("--no-captions", dest="captions", action="store_false",
+                   help="no captions (the default; --captions turns them on)")
+    p.add_argument("--no-censor", action="store_true", help="don't censor swear words in captions")
     p.add_argument("--no-speakers", action="store_true",
                    help="don't tell voices apart: all captions in --primary-color")
-    p.add_argument("--vocab", help="names to spell right in captions, e.g. \"Lacy, Ron, Clix\" "
-                   "(the streamer's name is always used)")
+    p.add_argument("--vocab", "--names", dest="vocab",
+                   help="names to spell right in captions, e.g. \"Lacy, Ron, Clix\" "
+                   "(the streamer's name is always used; remembered per streamer)")
+    p.add_argument("--spike-share", type=float, default=0.4,
+                   help="share of clips reserved for chat message-rate spikes (hype moments), "
+                        "default 0.4; 0 to rank on the combined score only")
     p.add_argument("--whisper", default="large-v3",
                    help="faster-whisper model size (tiny/base/small/medium/large-v3; default large-v3, the most accurate)")
     p.add_argument("--no-vertical", action="store_true", help="keep 16:9 instead of 9:16")
@@ -116,6 +124,46 @@ def vod_link(url, sec):
     if "youtube.com" in url or "youtu.be" in url:
         return f"{url}{'&' if '?' in url else '?'}t={sec}s"
     return url
+
+
+def _at_edge(box, tol=0.04) -> bool:
+    """Facecam overlays sit against an edge of the frame; a face floating mid-screen is
+    usually a character in the game (e.g. a Fortnite skin in the lobby)."""
+    x, y, w, h = box
+    return x <= tol or y <= tol or x + w >= 1 - tol or y + h >= 1 - tol
+
+
+def spike_note(m) -> str:
+    """'  chat 4.2x normal' for moments picked from a chat message-rate spike."""
+    if m.source != "chat spike":
+        return ""
+    return f"  chat {m.signals.get('rate_x', 0):.1f}x normal"
+
+
+NAMES = Path.home() / ".autoclipper" / "names.json"
+
+
+def remember_names(streamer: str, vocab: str | None) -> str:
+    """Merge this run's --vocab with the names remembered for this streamer; save and
+    return them all as one comma-separated string."""
+    key = (streamer or "").lower()
+    try:
+        data = json.loads(NAMES.read_text()) if NAMES.exists() else {}
+    except (OSError, ValueError):
+        data = {}
+    names = list(data.get(key, []))
+    for n in (vocab or "").split(","):
+        n = n.strip()
+        if n and n.lower() not in {x.lower() for x in names}:
+            names.append(n)
+    if key and names != data.get(key, []):
+        data[key] = names
+        try:
+            NAMES.parent.mkdir(parents=True, exist_ok=True)
+            NAMES.write_text(json.dumps(data, indent=2))
+        except OSError:
+            pass
+    return ", ".join(names)
 
 
 def write_review(path, title, streamer, url, moments, msgs, chat_delay):
@@ -353,7 +401,8 @@ def main(argv=None):
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
                                   pre=args.pre, post=args.post, min_len=args.min_len,
                                   max_len=args.max_len,
-                                  threshold=args.threshold, only_w=args.only_w)
+                                  threshold=args.threshold, only_w=args.only_w,
+                                  spike_share=args.spike_share)
     if not whole:  # keep clip windows inside the ranges too
         for m in moments:
             for a, b in ranges:
@@ -363,7 +412,7 @@ def main(argv=None):
         from .chat import top_target
         for m in moments:
             em = top_target(msgs, m.start, m.end + args.chat_delay, targets)
-            if em and m.kind != "W":
+            if em and m.kind != "W" and m.source != "chat spike":
                 m.kind = em
     if not moments:
         log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
@@ -376,7 +425,7 @@ def main(argv=None):
         from . import transcribe
         # names fix near-miss spellings in the transcript (e.g. "Lacey" -> "Lacy")
         import re as _re
-        names = [w for w in _re.findall(r"[A-Za-z][A-Za-z']+", f"{args.vocab or ''} {streamer}")
+        names = [w for w in _re.findall(r"[A-Za-z][A-Za-z']+", f"{remember_names(query_streamer or streamer, args.vocab)} {streamer}")
                  if len(w) >= 3]
         names = list(dict.fromkeys(w if not w.isupper() else w.capitalize() for w in names))
         for i, m in enumerate(moments):
@@ -434,7 +483,8 @@ def main(argv=None):
     for i, m in enumerate(moments, 1):
         label = m.title or m.transcript[:60]
         print(f"{i:2d}. {fmt_ts(m.start)} - {fmt_ts(m.end)}  [{m.kind:<5}] "
-              f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}  {label}")
+              f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}"
+              f"{spike_note(m)}  {label}")
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     np.save(work / "score.npy", score) if args.keep_work else None
@@ -461,7 +511,8 @@ def main(argv=None):
                                          work / f"cap_{i}.ass", not args.no_vertical,
                                          seam=cam is not None,
                                          primary_color=args.primary_color,
-                                         secondary_color=args.secondary_color)
+                                         secondary_color=args.secondary_color,
+                                         do_censor=not args.no_censor)
         if local:
             src, offset = local, 0.0
         else:
@@ -476,6 +527,9 @@ def main(argv=None):
             ts = [m.start + (m.end - m.start) * (k + 0.5) / 6 for k in range(6)]
             frames = sample_frames(None, src, None, [t - offset for t in ts], work, args.max_height)
             box = facecam.detect(frames, args.cam_side)
+            if box and not _at_edge(box):  # a face mid-screen is a game skin, not a cam overlay
+                log(f"  ignoring a face mid-screen at x={box[0]:.0%} y={box[1]:.0%} (not a facecam)")
+                box = None
             if box and not facecam.same_cam(box, cam):  # layout changed in this clip
                 clip_cam = box
                 if any(abs(a - b) > 0.02 for a, b in zip(box, cam)):
