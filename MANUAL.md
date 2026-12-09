@@ -145,6 +145,42 @@ python -m autoclipper https://www.twitch.tv/videos/2951279204 --chat-file chat.j
 
 ---
 
+## 3b. After a run: review, rate, post
+
+Every run leaves these next to the clips:
+
+- **review.html**: open it in a browser. One card per clip with thumbnails, times, score,
+  why it was picked, a player, and a red warning if a check failed: no face in the facecam
+  panel (wrong person or box), a frozen first frame, or a silent first second.
+- **post.txt**: title options, hook-text ideas and hashtags for each clip. Hashtags are the
+  game plus the streamer's campaign tags (set in `autoclipper/post.py`).
+- **clips.csv**: what jobo knew about each clip (used when you rate them).
+
+**Hook text** (big text in the middle for the first 2 seconds):
+```
+python -m autoclipper hook "clips/jasontheween_12-6-26/01_2-27-14_ww.mp4" "They actually did it"
+```
+This writes `..._hook.mp4` next to the clip. `--secs 3` keeps it up longer.
+
+**Rate a batch** so jobo learns what you like (scores in clip order, 1-10):
+```
+python -m autoclipper rate "clips/jasontheween_12-6-26" 8 4 7.5 8 7
+```
+Leave the scores out and it asks one by one. Ratings go into `ratings.csv`. On the next run
+jobo ranks kinds of moments you rate higher (say LOL over W spam) a bit higher, and a moment
+you already rated on the same stream gets your actual score. You still get exactly the number
+of clips you asked for.
+
+**What jobo skips on its own now**
+- Chat going "W 50" / "W SILKY" after gifted subs, bits or donations is not counted as hype
+  (`--keep-gift-hype` turns this off).
+- Clips frozen on a menu, dashboard or BRB screen for much of their length rank lower
+  (`--no-look` turns this off).
+- Clips are timed around the payoff: about 10 s of setup, at least 6 s after it, and longer
+  while the reaction keeps going (up to 20 s).
+
+---
+
 ## 4. What the labels mean
 
 | Label | Why it was picked |

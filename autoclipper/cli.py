@@ -35,8 +35,10 @@ def parse_args(argv=None):
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
                    help="candidates to consider before AI reranking (default: 3x --top with --ai)")
-    p.add_argument("--pre", type=int, default=12, help="seconds of setup before the peak")
-    p.add_argument("--post", type=int, default=5, help="seconds after the peak")
+    p.add_argument("--pre", type=int, default=10,
+                   help="seconds of setup before the payoff (it lands ~10 s in; was 12)")
+    p.add_argument("--post", type=int, default=6,
+                   help="at least this many seconds after the payoff, to let the reaction breathe")
     p.add_argument("--min-len", type=int, default=15, help="min clip length (s)")
     p.add_argument("--max-len", type=int, default=20, help="max clip length (s)")
     p.add_argument("--min-gap", type=int, default=90, help="min seconds between clip peaks")
@@ -53,6 +55,15 @@ def parse_args(argv=None):
                    help="how much chat spamming W boosts a moment (0 = ignore)")
     p.add_argument("--only-w", action="store_true",
                    help="only clip moments where chat is spamming W")
+    p.add_argument("--keep-gift-hype", action="store_true",
+                   help="don't discount chat hype that follows gifted subs / bits / donations")
+    p.add_argument("--no-look", action="store_true",
+                   help="skip the quick look at each candidate's gameplay (frozen screens "
+                        "like menus/dashboards rank lower)")
+    p.add_argument("--no-learn", action="store_true",
+                   help="don't use your ratings (ratings.csv) to rank the picks")
+    p.add_argument("--no-checks", action="store_true",
+                   help="skip the after-render checks and review.html")
     p.add_argument("--range", help="only analyze part of the VOD, e.g. 1:30:00-3:00:00 or 0-45:00")
     p.add_argument("--chat-file", help="chat JSON to use instead of downloading: a TwitchDownloaderCLI "
                    "chatdownload file, or a list of {t, msg}")
@@ -255,6 +266,13 @@ def find_cam(args, url, local, info, streamer, ranges, work):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "rate":  # python -m autoclipper rate <folder> [scores...]
+        from . import ratings
+        return ratings.main(argv[1:])
+    if argv and argv[0] == "hook":  # python -m autoclipper hook <clip.mp4> "text"
+        from . import post
+        return post.main(argv[1:])
     args = parse_args(argv)
     if args.chat_only:
         args.analyze_only = True
@@ -388,7 +406,8 @@ def main(argv=None):
             chat_arrays = chat_series([{"t": m["t"] - off, "msg": m["msg"]} for m in msgs],
                                       len(loud), targets)
         sc, pa = detect.build_score(loud, chat_arrays, chat_delay=args.chat_delay,
-                                    w_wspam=args.w_weight)
+                                    w_wspam=args.w_weight,
+                                    discount_support=not args.keep_gift_hype)
         score[off:off + len(sc)] = sc
         for k, v in pa.items():
             parts.setdefault(k, np.zeros(total))[off:off + len(v)] = v
@@ -397,7 +416,8 @@ def main(argv=None):
         for a, b in ranges:
             mask[(a or 0):(b or total)] = True
         score = np.where(mask, score, -np.inf)
-    n_cand = args.candidates or (args.top * 3 if args.ai else args.top)
+    look = not args.no_look and not args.chat_only and not args.ai
+    n_cand = args.candidates or (args.top * 3 if args.ai else args.top * 2 if look else args.top)
     moments = detect.pick_moments(score, parts, top_k=n_cand, min_gap=args.min_gap,
                                   pre=args.pre, post=args.post, min_len=args.min_len,
                                   max_len=args.max_len,
@@ -417,6 +437,33 @@ def main(argv=None):
     if not moments:
         log("no moments found" + (" above --threshold" if args.threshold is not None else ""))
         return
+    for m in moments:  # say when gifted subs / bits took the air out of chat's reaction
+        sf = m.signals.get("support_factor", 1.0)
+        if sf < 0.8:
+            m.notes.append(f"chat hype discounted {1 - sf:.0%}: it followed gifted subs/bits")
+    if look:
+        from . import visual
+        log(f"taking a quick look at the gameplay in {len(moments)} candidate moments...")
+        for k, m in enumerate(moments):
+            try:
+                m.look = visual.check(url, local, info, m.start, m.end, work, k)
+            except Exception as e:
+                log(f"  couldn't look at {fmt_ts(m.start)} ({e})")
+            pen = visual.penalty(m.look)
+            m.signals["look_factor"] = 1 - pen
+            if pen >= 0.05:
+                m.score *= 1 - pen
+                m.notes.append(f"screen frozen {m.look['still']:.0%} of the clip "
+                               f"(menu/dashboard?): score -{pen:.0%}")
+    if not args.no_learn and not args.ai:
+        from . import ratings
+        rows = ratings.load()
+        bonus = ratings.learn(rows, query_streamer or streamer)
+        if bonus:
+            log(ratings.describe(bonus, len(rows)))
+            ratings.apply(moments, bonus, rows, (info or {}).get("id", ""))
+    if (look or not args.no_learn) and not args.ai:
+        moments = detect.select(moments, args.top, args.spike_share)
     log(f"{len(moments)} candidate moments")
 
     # 4. transcripts + AI rerank -------------------------------------------
@@ -485,11 +532,20 @@ def main(argv=None):
         print(f"{i:2d}. {fmt_ts(m.start)} - {fmt_ts(m.end)}  [{m.kind:<5}] "
               f"score {m.score:4.1f}{f' ai {m.ai_score:.1f}' if m.ai_score is not None else ''}"
               f"{spike_note(m)}  {label}")
+        for note in m.notes:
+            print(f"      - {note}")
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
     np.save(work / "score.npy", score) if args.keep_work else None
     if msgs:
         write_review(out_dir / "review.md", title, streamer, url, moments, msgs, args.chat_delay)
+    stream_date = ""
+    if query_streamer:
+        from . import find
+        stream_date = f"{find.parse_query(args.source)[2]:%Y-%m-%d}"
+    feat_args = (out_dir, query_streamer or streamer, stream_date, info.get("id", "") if info else "")
+    from . import ratings as _ratings
+    _ratings.write_features(*feat_args, moments)
     if args.analyze_only:
         log(f"wrote {out_dir / 'highlights.json'}" + (f" and {out_dir / 'review.md'}" if msgs else ""))
         return
@@ -505,6 +561,7 @@ def main(argv=None):
     for i, m in enumerate(moments, 1):
         name = f"{i:02d}_{fmt_ts(m.start).replace(':', '-')}_{slugify(m.title or m.kind)}.mp4"
         dst = out_dir / name
+        m.file = name
         caps = None
         if args.captions and id(m) in words_by_moment:
             caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
@@ -530,6 +587,9 @@ def main(argv=None):
             if box and not _at_edge(box):  # a face mid-screen is a game skin, not a cam overlay
                 log(f"  ignoring a face mid-screen at x={box[0]:.0%} y={box[1]:.0%} (not a facecam)")
                 box = None
+            elif box and (box[2] > 0.45 or box[3] > 0.5):  # a webcam overlay is never most of the screen
+                log(f"  ignoring a {box[2]:.0%} x {box[3]:.0%} 'facecam' (a face in the game, not a cam)")
+                box = None
             if box and not facecam.same_cam(box, cam):  # layout changed in this clip
                 clip_cam = box
                 if any(abs(a - b) > 0.02 for a, b in zip(box, cam)):
@@ -544,7 +604,31 @@ def main(argv=None):
             src.unlink(missing_ok=True)
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}
     (out_dir / "highlights.json").write_text(json.dumps(report, indent=2))
-    log(f"done → {out_dir.resolve()}")
+    _ratings.write_features(*feat_args, moments)
+    if not args.no_checks:
+        from . import checks
+        log("checking every clip (facecam, frozen or silent opening)...")
+        results = []
+        for i, m in enumerate(moments, 1):
+            try:
+                r = checks.check_clip(out_dir / m.file, facecam=bool(m.cam) and not args.no_vertical)
+            except Exception as e:
+                r = {"duration": m.end - m.start, "face": None, "warnings": [f"check failed: {e}"]}
+            results.append(r)
+            for w in r["warnings"]:
+                log(f"  ⚠ clip {i}: {w}")
+        flagged = sum(bool(r["warnings"]) for r in results)
+        page = checks.write_html(out_dir, title, moments, results,
+                                 (lambda t: vod_link(url, t)) if url else None)
+        log(f"all {len(moments)} clips passed the checks" if not flagged
+            else f"{flagged} of {len(moments)} clips flagged; see {page.name}")
+    try:
+        from . import post
+        game = find.parse_query(args.source)[1] if query_streamer else None
+        post.write_post(out_dir, moments, query_streamer or streamer, game)
+    except Exception as e:
+        log(f"couldn't write post.txt ({e})")
+    log(f"done → {out_dir.resolve()}  (rate them: python -m autoclipper rate \"{out_dir}\")")
     if not args.keep_work:
         import shutil
         shutil.rmtree(work, ignore_errors=True)

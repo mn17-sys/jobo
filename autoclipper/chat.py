@@ -18,6 +18,69 @@ _W_FILLER = {"massive", "huge", "big", "giant", "streamer", "clip", "chat", "in"
              "that", "a", "his", "her", "moment", "play", "omg", "holy", "absolute", "insane"}
 
 
+# Twitch notices that land in the VOD chat replay: subs, resubs, gift bombs, bits. Chat
+# going "W W W" / "thank you" after 50 gifted subs is a reaction to money, not to a play.
+_GIFT_BULK = re.compile(r"\bis gifting (\d+) Tier \d Subs?\b", re.I)
+_GIFT_ONE = re.compile(r"\bgifted a Tier \d sub to\b", re.I)
+_SUB = re.compile(r"\bsubscribed (?:at Tier \d|with Prime)\b", re.I)
+_CHEER = re.compile(r"(?<![\w])(?:cheer|bitboss|corgo|doodlecheer|kappa|muxy|party|seemsgood|"
+                    r"showlove|pride|kreygasm|swiftrage|notlikethis|failfish|vohiyo|pjsalt|"
+                    r"mrdestructoid|trihard)(\d+)(?![\w])", re.I)
+_TIP = re.compile(r"\b(?:just )?(?:tipped|donated) \$?\d", re.I)
+
+
+def support_weight(text: str) -> float:
+    """How much money-related activity a chat line is: a gift bomb of N subs = N, a single
+    gifted sub/sub/resub = 1, bits = bits/100, a tip/donation alert = 2. 0 for normal chat."""
+    m = _GIFT_BULK.search(text)
+    if m:
+        return float(m.group(1))
+    if _GIFT_ONE.search(text):
+        return 0.0  # the "is gifting N" line already counted it
+    if _SUB.search(text):
+        return 1.0
+    if _TIP.search(text):
+        return 2.0
+    bits = sum(int(b) for b in _CHEER.findall(text))
+    return bits / 100.0 if bits else 0.0
+
+
+_GIFTER = re.compile(r"^@?(\w+) is gifting (\d+) ", re.I)
+_THANKS = re.compile(r"\b(gift(ed|ing|s)?|thanks? (you )?for the|ty for the|subs?)\b", re.I)
+
+
+def gift_reactions(msgs, window=25):
+    """Indexes of chat lines that are reactions to a gift bomb rather than to the stream:
+    in the ~25-60 s after "X is gifting N subs", lines naming the number ("W 50", "WW 10"),
+    the gifter ("W SILKY", "silk"), or gifts/subs ("thanks for the gift sub")."""
+    out = set()
+    order = sorted(range(len(msgs)), key=lambda k: msgs[k]["t"])
+    ctx = []  # (until, number, gifter prefix)
+    for k in order:
+        m = msgs[k]
+        g = _GIFTER.search(m["msg"])
+        if g:
+            n = int(g.group(2))
+            ctx.append((m["t"] + window + min(35, n), g.group(2), g.group(1).lower()[:4]))
+            continue
+        ctx = [c for c in ctx if c[0] >= m["t"]]
+        if not ctx or is_notice(m["msg"]):
+            continue
+        low = m["msg"].lower()
+        toks = re.findall(r"[a-z0-9]+", low)
+        for _, num, who in ctx:
+            if num in toks or any(t.startswith(who) for t in toks if len(who) >= 3) \
+                    or _THANKS.search(low):
+                out.add(k)
+                break
+    return out
+
+
+def is_notice(text: str) -> bool:
+    """A Twitch sub/gift notice line (not something a viewer typed in reaction)."""
+    return bool(_GIFT_BULK.search(text) or _GIFT_ONE.search(text) or _SUB.search(text))
+
+
 def is_w_spam(text: str) -> bool:
     """True for short messages that are basically just a W."""
     toks = re.findall(r"[a-z0-9]+", text.lower())
@@ -80,23 +143,32 @@ def _target_matcher(targets):
 
 def chat_series(msgs: list[dict], n_seconds: int, targets=None):
     """Per-second arrays: total rate, funny-emote rate, hype-emote rate, W-spam rate,
-    and (if targets given) the streamer's own clip-farming emotes, weighted by rank."""
+    (if targets given) the streamer's own clip-farming emotes, weighted by rank, and
+    support: subs/gifts/bits per second (see support_weight). Sub and gift notices are not
+    counted as chat messages (a 50-sub gift bomb adds 50 notice lines in one second), and
+    neither are viewers reacting to the gift ("W 50", "W SILKY")."""
     rate = np.zeros(n_seconds)
     wspam = np.zeros(n_seconds)
     target = np.zeros(n_seconds)
     tscore = _target_matcher(targets) if targets else None
     funny = np.zeros(n_seconds)
     hype = np.zeros(n_seconds)
-    for m in msgs:
+    support = np.zeros(n_seconds)
+    about_gift = gift_reactions(msgs)
+    for k, m in enumerate(msgs):
         s = int(m["t"])
         if 0 <= s < n_seconds:
+            sw = support_weight(m["msg"])
+            support[s] += sw
+            if is_notice(m["msg"]) or k in about_gift:
+                continue
             rate[s] += 1
             funny[s] += min(_hits(m["msg"], FUNNY), 2)
             hype[s] += min(_hits(m["msg"], HYPE), 2)
             wspam[s] += is_w_spam(m["msg"])
             if tscore:
                 target[s] += tscore(m["msg"])
-    return rate, funny, hype, wspam, target
+    return rate, funny, hype, wspam, target, support
 
 
 def top_messages(msgs: list[dict], start: float, end: float, k: int = 15) -> list[str]:
