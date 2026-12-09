@@ -15,15 +15,17 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
   and background music. Goal: learn my style from my TikTok and do this for me.
 
 ## 1. Repo state (as of 12/9/26)
-- `main` now includes PR #2 (speaker-colored captions, per-clip facecam, `--cam-side largest`,
-  `--vocab`, Whisper default `large-v3`) and PR #3 (the `/clip` command in `.claude/commands/clip.md`).
-- **Not merged:** branch `claude/hls-fmp4-init`. It holds:
-  - the fix for VODs that `main` can't open (error: `trun track id unknown, no tfhd was found`,
-    seen on ohnepixel 12/7/26),
-  - stacked/censored captions, `--names`, `--spike-share` (chat-rate spikes), `--no-captions`.
-  It branched from an older `main` and overlaps PR #2, so merging it needs conflict work.
-  If a VOD dies with that `trun`/`tfhd` error on `main`: show me the error and stop (see rules).
-- Branch `claude/jobo-handoff-prompts` holds this file.
+- `main` has everything: PR #2 (speaker-colored captions, per-clip facecam, `--cam-side largest`,
+  `--vocab`, Whisper default `large-v3`), PR #3 (the `/clip` command), and **PR #4** (12/9):
+  - downloads fMP4 Twitch VODs (fixes `trun track id unknown, no tfhd`, e.g. ohnepixel),
+  - captions: swear words censored (`--no-censor`), overlapping speakers stacked (2nd below),
+    second voice `softblue` (#8FC3E3, not too bright),
+  - `--spike-share` (default 0.4): ~40% of clips go to chat message-rate spikes (`hype`, "chat Nx normal"),
+  - `--names` = `--vocab`, remembered per streamer in `~/.autoclipper/names.json`,
+  - per-clip facecam ignores faces that don't touch a frame edge (game skins in the lobby).
+- Captions are opt-in (`--captions`); `--no-captions` is accepted.
+- `claude/hls-fmp4-init` is superseded by PR #4 (its own speaker/transcription rewrite was
+  dropped in favor of main's). Branch `claude/jobo-handoff-prompts` holds this file + `ratings.csv`.
 
 ## 2. Setup
 - **"prepare jobo"** = have everything set up and ready. There's a personal cloud environment
@@ -88,7 +90,7 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - With a game in the query, jobo uses only that game's chapters of the VOD.
 - My feedback so far:
   - "look into when chat frequency spikes, usually there are hype moments there" (picks had all
-    been LOL-emote moments). `--spike-share` exists only on the unmerged branch.
+    been LOL-emote moments). `--spike-share` is on `main` now (PR #4).
   - Chat spikes can land on dead moments: lobby/battle bus/dashboard with chat on screen
     (adapt 2:04:47, ohnepixel 2:28:34). These are weak.
   - 12/6 adapt & jasontheween first batch: "these clips are terrible" (wrong adapt facecam).
@@ -128,7 +130,7 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
   Ron's 3:04:54 = Lacy's 2:15:30 (same "Drake's in my chat… OVO chain" moment; Ron ≈ Lacy + 2969 s).
 - **ohnepixel** (shown as ohnePixel) — 12/7/26 = VOD 2952001871, Fortnite 2:10:04–4:41:00, duo
   with Caedrel. Cam on the left ≈ `0.001,0.289,0.233,0.279` (auto worked). Emotes: LOL,
-  GIGACHAD, KEKW. Needs the unmerged HLS fix to download on `main`.
+  GIGACHAD, KEKW. Downloads fine on `main` since PR #4.
 - Squad names: Clix = glasses + "CLIXMAS" sign, in-game `xset clix`; Ron = `marlonjr77`;
   Silky = `SilkyTheDon`; Jason = `jasondaween`.
 
@@ -165,4 +167,3 @@ You're helping me make short vertical clips from Twitch streams with my tool **j
 - adapt's 3-cam layout: the Silky/Jason cams poke into the right edge of the gameplay panel
   (gameplay = center ~47% of the width; those cams start at ~68%). No flag fixes it; it would
   need a small code change (shift the gameplay crop left ~7%, or zoom). Only if I ask.
-- Merge `claude/hls-fmp4-init` into `main` (needs conflict resolution with PR #2)?
