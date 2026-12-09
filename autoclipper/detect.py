@@ -64,7 +64,7 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
     """
     n = len(loud_db)
     a = robust_z(loud_db, baseline)
-    parts = {"audio": a}
+    parts = {"audio": a, "loud": np.asarray(loud_db, float)}
     total = w_audio * smooth(a, 3)
 
     if chat is not None:
@@ -100,7 +100,47 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
     return smooth(total, 5), parts
 
 
-def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=12, post=5,
+def clip_edges(i, score, parts, pre=10, post=6, min_len=15, max_len=20):
+    """Clip window around peak second `i` (the chat+audio peak).
+
+    - The payoff is the loudest second near the peak (chat reacts a few seconds late, the
+      streamer reacts on the spot), so the clip is timed around what's said/heard, not
+      around chat.
+    - `pre` s of setup before the payoff (so it lands ~10 s in: hook up front, climax at
+      10-12 s), `post` s after it at least, so the reaction can breathe.
+    - Keeps going while the reaction lasts (streamer still loud or the score still high),
+      up to `max_len`. Too short -> run longer into the reaction rather than start earlier.
+    - Both cuts snap to the quietest second nearby, so nobody is cut off mid-word."""
+    n = len(score)
+    a = parts.get("audio")
+    loud = parts.get("loud")
+    if a is None or loud is None or len(a) != n:  # no audio (chat-only): the old way
+        start, end = max(0, i - pre - 2), min(n, i + post)
+        while end < n and end - start < max_len and score[end] > 0.6 * score[i]:
+            end += 1
+        return (max(0, end - min_len) if end - start < min_len else start), end
+    sa = smooth(a, 3)
+    lo, hi = max(0, i - 6), min(n, i + 3)
+    p = lo + int(np.argmax(sa[lo:hi]))
+    start = max(0, p - pre)
+    end = min(n, p + post)
+    while end < n and end - start < max_len and (sa[end] > 1.0 or score[end] > 0.6 * score[i]):
+        end += 1
+    if end - start < min_len:
+        end = min(n, start + min_len)
+    if end - start < min_len:
+        start = max(0, end - min_len)
+
+    def quiet(t, lo_lim, hi_lim):
+        cand = [x for x in (t - 1, t, t + 1) if lo_lim <= x <= hi_lim and 0 <= x < n]
+        return min(cand, key=lambda x: (loud[x], abs(x - t))) if cand else t
+    # start: never after the payoff's setup; end: stays within min/max length
+    start = quiet(start, max(0, end - max_len), max(0, p - 3))
+    end = quiet(end, start + min_len, start + max_len)
+    return start, min(end, n)
+
+
+def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=10, post=6,
                  min_len=15, max_len=20, threshold=None, only_w=False,
                  min_w_share=0.3, spike_share=0.4) -> list[Moment]:
     """Best `top_k` non-overlapping moments. threshold=None means no cutoff: you always get
@@ -160,14 +200,7 @@ def _pick(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold,
             continue
         taken.append(int(i))
 
-        # The punchline / peak is near the end; setup comes before it.
-        start = max(0, i - pre)
-        end = min(n, i + post)
-        # Extend the tail while excitement stays high (long laugh, extended hype).
-        while end < n and end - start < max_len and score[end] > 0.6 * score[i]:
-            end += 1
-        if end - start < min_len:
-            start = max(0, end - min_len)
+        start, end = clip_edges(int(i), score, parts, pre, post, min_len, max_len)
 
         sig = {k: float(v[i]) for k, v in parts.items()}
         if is_w:

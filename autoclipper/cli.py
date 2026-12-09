@@ -35,8 +35,10 @@ def parse_args(argv=None):
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
                    help="candidates to consider before AI reranking (default: 3x --top with --ai)")
-    p.add_argument("--pre", type=int, default=12, help="seconds of setup before the peak")
-    p.add_argument("--post", type=int, default=5, help="seconds after the peak")
+    p.add_argument("--pre", type=int, default=10,
+                   help="seconds of setup before the payoff (it lands ~10 s in; was 12)")
+    p.add_argument("--post", type=int, default=6,
+                   help="at least this many seconds after the payoff, to let the reaction breathe")
     p.add_argument("--min-len", type=int, default=15, help="min clip length (s)")
     p.add_argument("--max-len", type=int, default=20, help="max clip length (s)")
     p.add_argument("--min-gap", type=int, default=90, help="min seconds between clip peaks")
