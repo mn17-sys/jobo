@@ -176,13 +176,25 @@ def render(src: Path, out: Path, start: float, end: float, *, vertical=True,
     """
     ss = max(0.0, start - src_offset)
     dur = end - start
-    fc = layout_filter(layout, vertical, cam)
+    # Seeking straight to `ss` lands mid-GOP: the decoder can't rebuild the first frames, so
+    # the clip opened frozen for up to ~1 s and a caption timed in that stretch never showed.
+    # Seek a few seconds early instead and cut the exact range inside the filter graph.
+    coarse = max(0.0, ss - 6.0)
+    cut = ss - coarse
+    has_audio = bool(run(["ffprobe", "-v", "error", "-select_streams", "a",
+                          "-show_entries", "stream=index", "-of", "csv=p=0", str(src)]).strip())
+    fc = layout_filter(layout, vertical, cam).replace(
+        "[0:v]", f"[0:v]trim=start={cut:.3f}:duration={dur:.3f},setpts=PTS-STARTPTS[src];[src]", 1)
     if captions:
         esc = str(captions).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
         fc = fc[:-3] + f"[pre];[pre]subtitles='{esc}'[v]"
+    maps = ["-map", "[v]"]
+    if has_audio:
+        fc += f";[0:a]atrim=start={cut:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS[aout]"
+        maps += ["-map", "[aout]"]
     run(["ffmpeg", "-y", "-loglevel", "error",
-         "-ss", f"{ss:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
-         "-filter_complex", fc, "-map", "[v]", "-map", "0:a?",
+         "-ss", f"{coarse:.3f}", "-i", str(src),
+         "-filter_complex", fc, *maps,
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
          "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)])
     return out
