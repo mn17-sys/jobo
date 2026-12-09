@@ -1,4 +1,5 @@
 """Cutting and formatting clips with ffmpeg (vertical 9:16 for TikTok/Shorts/Reels)."""
+import re
 from pathlib import Path
 
 from .util import run
@@ -12,62 +13,132 @@ def _ass_time(t: float) -> str:
 CAM_H = 640  # facecam layout: top third of 1920
 
 
+# Swear words are censored in captions (TikTok/Shorts friendly).
+_SWEARS = {
+    "fuck": "f*ck", "shit": "sh*t", "bitch": "b*tch", "cunt": "c*nt", "dick": "d*ck",
+    "cock": "c*ck", "pussy": "p*ssy", "bastard": "b*stard", "whore": "wh*re", "slut": "sl*t",
+    "nigga": "n****", "nigger": "n*****", "fag": "f*g", "faggot": "f*ggot", "retard": "r*tard",
+    "twat": "tw*t", "wank": "w*nk",
+}
+_INSIDE = ("fuck", "shit")  # censored anywhere in a word: motherf*cker, bullsh*t
+_INSIDE_RE = re.compile("|".join(_INSIDE), re.I)
+_WHOLE_RE = re.compile(r"^(" + "|".join(k for k in _SWEARS if k not in _INSIDE)
+                       + r")(s|es|y|ed|ing|in|er|ers|ty|head|heads|face)?$", re.I)
+_ASS_RE = re.compile(r"^(dumb|jack|bad|smart|lazy|kick)?(ass)(es|hole|holes)?$", re.I)
+
+
+def censor(word: str) -> str:
+    """'fucking' -> 'f*cking', 'shit!' -> 'sh*t!', 'dumbass' -> 'dumba**'.
+    Only real swear words: 'class', 'Dickens', 'assassin' are left alone."""
+    core = re.sub(r"[^\w']", "", word)
+    if not core:
+        return word
+    fixed = _INSIDE_RE.sub(lambda m: _SWEARS[m.group(0).lower()], core)
+    m = _WHOLE_RE.match(fixed)
+    if m:
+        fixed = _SWEARS[m.group(1).lower()] + fixed[m.end(1):]
+    m = _ASS_RE.match(fixed)
+    if m:
+        fixed = (m.group(1) or "") + "a**" + (m.group(3) or "")
+    return word.replace(core, fixed) if fixed != core else word
+
+
 def ass_color(name_or_hex: str) -> str:
     """'white', 'lightblue' or '#RRGGBB' -> ASS &HBBGGRR& colour."""
-    named = {"white": "#FFFFFF", "lightblue": "#ADD8E6", "yellow": "#FFFF00",
-             "green": "#00FF00", "red": "#FF0000", "orange": "#FFA500", "pink": "#FFC0CB"}
+    named = {"white": "#FFFFFF", "lightblue": "#ADD8E6", "softblue": "#8FC3E3",
+             "yellow": "#FFFF00", "green": "#00FF00", "red": "#FF0000", "orange": "#FFA500",
+             "pink": "#FFC0CB"}
     h = named.get(name_or_hex.lower().replace(" ", ""), name_or_hex).lstrip("#")
     if len(h) != 6:
         raise ValueError(f"unknown colour {name_or_hex!r}")
     return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
 
 
+def _style_color(name_or_hex: str) -> str:
+    """Style-line form of ass_color: '&H00BBGGRR'."""
+    return "&H00" + ass_color(name_or_hex)[2:-1]
+
+
+HOLD = 0.35  # a caption stays up this long after its last word (unless the same speaker goes on)
+
+
+def _speaker(wd) -> int:
+    """0 = the streamer on facecam, 1 = another voice. Words are (start, end, text) or
+    (start, end, text, is_primary, ...)."""
+    return 0 if len(wd) <= 3 or wd[3] else 1
+
+
+def caption_lines(words, clip_start, clip_end, do_censor=True):
+    """Group words into 1-3 word captions, one speaker each. Returns
+    [(start, end, text, speaker, row)] in clip time; row 1 = stacked below row 0, used when
+    the other person talks while the first caption is still up."""
+    words = [x for x in words if x[1] > clip_start and x[0] < clip_end and x[2]]
+    chunks, cur = [], []
+    for wd in words:
+        if cur and (_speaker(wd) != _speaker(cur[-1]) or wd[0] - cur[-1][1] > 0.6):
+            chunks.append(cur)
+            cur = []
+        cur.append(wd)
+        if len(cur) >= 3 or wd[2].endswith((".", "!", "?", ",")):
+            chunks.append(cur)
+            cur = []
+    if cur:
+        chunks.append(cur)
+    lines = []
+    for ch in chunks:
+        s = max(0.0, ch[0][0] - clip_start)
+        e = min(clip_end - clip_start, ch[-1][1] - clip_start + HOLD)
+        text = " ".join(censor(x[2]) if do_censor else x[2] for x in ch)
+        lines.append([s, e, text, _speaker(ch[0]), 0])
+    last = {}  # the same speaker's next caption replaces their previous one
+    for ln in lines:
+        prev = last.get(ln[3])
+        if prev is not None and prev[1] > ln[0]:
+            prev[1] = ln[0]
+        last[ln[3]] = ln
+    for k, ln in enumerate(lines):  # other speaker still up -> whoever started second goes below
+        up = [o for o in lines[:k] if o[3] != ln[3] and o[1] > ln[0]]
+        if up:
+            ln[4] = 1 - up[-1][4]
+    return [tuple(ln) for ln in lines if ln[1] > ln[0]]
+
+
 def write_captions(words, clip_start, clip_end, path: Path, vertical: bool, seam: bool = False,
-                   primary_color="white", secondary_color="lightblue"):
-    """Short-form style captions: 2-3 words at a time, big. seam=True puts them right
-    under the facecam (the usual spot for facecam-on-top shorts); else centered-low.
+                   primary_color="white", secondary_color="softblue", do_censor: bool = True):
+    """Short-form style captions: 1-3 words at a time, big. seam=True puts them directly under
+    the facecam (the usual spot for facecam-on-top shorts); else centered-low.
     words: (start, end, text) or (start, end, text, is_primary, ...): when speakers are known,
-    a caption never mixes speakers and the facecam streamer is primary_color, others
-    secondary_color."""
+    a caption never mixes speakers; the facecam streamer is primary_color, others
+    secondary_color. When both talk at once, whoever spoke second is stacked directly below
+    the first caption. Swear words are censored unless do_censor=False."""
     w, h = (1080, 1920) if vertical else (1920, 1080)
     size = 78 if vertical else 64
-    align, margin = (8, CAM_H + 60) if (vertical and seam) else (2, int(h * 0.22))
+    row_h = int(size * 1.2)
+    if vertical and seam:
+        align, margin, step = 8, CAM_H + 28, row_h      # top-aligned: row 1 sits lower
+    else:
+        align, margin, step = 2, int(h * 0.22), -row_h  # bottom-aligned: row 1 sits lower
+    style = ("Arial Black,{size},{col},&H000000FF,&H00000000,&H64000000,1,0,0,0,100,100,0,0,"
+             "1,6,2,{align},40,40,{margin},1")
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {w}
 PlayResY: {h}
+WrapStyle: 2
 
 [V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginV
-Style: Cap,Arial Black,{size},&H00FFFFFF,&H00000000,&H64000000,1,1,6,2,{align},{margin}
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{style.format(size=size, col=_style_color(primary_color), align=align, margin=margin)}
+Style: Cap2,{style.format(size=size, col=_style_color(secondary_color), align=align, margin=margin)}
 
 [Events]
-Format: Layer, Start, End, Style, Text
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    words = [x for x in words if x[1] > clip_start and x[0] < clip_end and x[2]]
-    lines, chunk = [], []
-    spk = lambda wd: wd[3] if len(wd) > 3 else True
-    for wd in words:
-        if chunk and spk(chunk[-1]) != spk(wd):  # speaker change: new caption
-            lines.append(chunk)
-            chunk = []
-        chunk.append(wd)
-        if len(chunk) >= 3 or wd[2].endswith((".", "!", "?", ",")):
-            lines.append(chunk)
-            chunk = []
-    if chunk:
-        lines.append(chunk)
     events = []
-    cols = {True: ass_color(primary_color), False: ass_color(secondary_color)}
-    for k, ch in enumerate(lines):
-        s, e = ch[0][0] - clip_start, ch[-1][1] - clip_start
-        if k + 1 < len(lines):  # never overlap the next caption
-            e = min(e + 0.05, lines[k + 1][0][0] - clip_start)
-        else:
-            e += 0.05
-        text = " ".join(x[2] for x in ch).upper().replace("{", "").replace("}", "")
-        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},Cap,"
-                      f"{{\\c{cols[spk(ch[0])]}}}{text}")
+    for s, e, text, sp, row in caption_lines(words, clip_start, clip_end, do_censor):
+        text = text.upper().replace("{", "").replace("}", "")
+        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},{'Cap2' if sp else 'Cap'},,"
+                      f"0,0,{margin + row * step},,{text}")
     path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return path
 

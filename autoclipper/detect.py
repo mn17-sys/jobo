@@ -20,6 +20,7 @@ class Moment:
     transcript: str = ""
     speakers: list = field(default_factory=list)  # per caption word: who said it
     cam: list | None = None  # facecam box used for this clip (fractions x, y, w, h)
+    source: str = "score"  # "score" (all signals) or "chat spike" (message-rate burst)
 
     def to_dict(self):
         return asdict(self)
@@ -51,7 +52,11 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
         # (the share keeps small chats working, where 6 Ws in 5s is already a W moment).
         w_share = np.where(rate_w >= 3, w_w / np.maximum(rate_w, 1), 0)
         w_sig = robust_z(w_w, baseline) + 4 * w_share
-        parts.update(chat=c, funny=funny_w, hype=hype_w, wspam=w_w, w_share=w_share)
+        parts.update(chat=c, funny=funny_w, hype=hype_w, wspam=w_w, w_share=w_share,
+                     # raw message-rate spikes on their own: chat suddenly flooding is
+                     # usually a hype moment even when it isn't the streamer's emotes
+                     spike=smooth(robust_z(rate_w, baseline), 3),
+                     rate_x=rate_w / max(float(np.median(rate_w[rate_w > 0])) if (rate_w > 0).any() else 1.0, 1e-9))
         total = total + w_chat * smooth(c, 3) + w_wspam * smooth(w_sig, 3)
         if target.any():
             t_sig = robust_z(t_w, baseline)
@@ -63,10 +68,37 @@ def build_score(loud_db, chat=None, *, chat_delay=6, w_audio=1.0, w_chat=1.6, w_
 
 def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=12, post=5,
                  min_len=15, max_len=20, threshold=None, only_w=False,
-                 min_w_share=0.3) -> list[Moment]:
+                 min_w_share=0.3, spike_share=0.4) -> list[Moment]:
     """Best `top_k` non-overlapping moments. threshold=None means no cutoff: you always get
     top_k clips if the analyzed footage is long enough. If spacing clips `min_gap` apart
-    can't fit top_k, the gap shrinks (never below one clip length)."""
+    can't fit top_k, the gap shrinks (never below one clip length).
+    spike_share: fraction of the picks reserved for the biggest chat message-rate spikes
+    (hype moments), so emote-heavy funny moments can't crowd them all out."""
+    n_spike = 0
+    if "spike" in parts and not only_w and top_k >= 2 and spike_share > 0:
+        n_spike = max(1, round(top_k * spike_share))
+    got = _pick_gap(score, parts, top_k - n_spike, min_gap, pre, post, min_len, max_len,
+                    threshold, only_w, min_w_share)
+    if n_spike:
+        sp = np.where(np.isfinite(score), parts["spike"], -np.inf).astype(float)
+        for m in got:  # not on top of a moment we already have
+            sp[max(0, int(m.peak) - min_gap):int(m.peak) + min_gap] = -np.inf
+        extra = _pick_gap(sp, parts, n_spike, min_gap, pre, post, min_len, max_len,
+                          None, False, min_w_share)
+        for m in extra:
+            m.score = float(score[int(m.peak)])
+            m.source = "chat spike"
+            if m.kind != "W":
+                m.kind = "hype"
+        got += extra
+    got.sort(key=lambda m: m.score, reverse=True)
+    return got
+
+
+def _pick_gap(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold, only_w,
+              min_w_share):
+    if top_k <= 0:
+        return []
     gap = min_gap
     while True:
         got = _pick(score, parts, top_k, gap, pre, post, min_len, max_len, threshold,
