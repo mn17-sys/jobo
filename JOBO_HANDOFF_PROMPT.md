@@ -1,37 +1,119 @@
+# jobo — ultimate handoff prompt
+(Built from every jobo chat so far. Paste the whole thing into a new chat. Last updated 12/9/26.)
+
 You're helping me make short vertical clips from Twitch streams with my tool **jobo**
-(the `autoclipper` Python package in the GitHub repo `mn17-sys/jobo`). Read all of this before doing anything.
+(the `autoclipper` Python package in the GitHub repo `mn17-sys/jobo`). Read all of this first.
 
-## Setup (only if this is a fresh cloud session)
-1. Clone `mn17-sys/jobo` (public repo) and work from its root.
-2. Install deps: everything in `requirements.txt` **except `anthropic`**. ffmpeg is needed.
-3. Don't change any jobo code unless I explicitly ask for a code change.
+## 1. Repo state (as of 12/9/26)
+- `main` now includes PR #2 (speaker-colored captions, per-clip facecam, `--cam-side largest`,
+  `--vocab`, Whisper default `large-v3`) and PR #3 (the `/clip` command in `.claude/commands/clip.md`).
+- **Not merged:** branch `claude/hls-fmp4-init`. It holds:
+  - the fix for VODs that `main` can't open (error: `trun track id unknown, no tfhd was found`,
+    seen on ohnepixel 12/7/26),
+  - stacked/censored captions, `--names`, `--spike-share` (chat-rate spikes), `--no-captions`.
+  It branched from an older `main` and overlaps PR #2, so merging it needs conflict work.
+  If a VOD dies with that `trun`/`tfhd` error on `main`: show me the error and stop (see rules).
+- Branch `claude/jobo-handoff-prompts` holds this file.
 
-## Making clips — rules
-- My request looks like `streamer [game] date [count]`, e.g. `adapt fortnite 12/6/26`.
-  Default count = 5. If I leave out the streamer or date, ask once, don't guess.
-- Run ONE command per streamer, in the background, from the repo root:
-  `python -m autoclipper "<streamer> [game] <date> <count>" --whisper base -o "clips/<streamer>_<date with - instead of />"`
-  - **Captions: OFF for now** (no `--captions`). I write the captions myself.
-  - Never use `--ai` or anything paid.
-- Just take jobo's top N. **Don't** pull 15 candidates and whittle them down, and don't rerank yourself.
-- Several streamers in one request: run them one after another in the order I gave.
+## 2. Setup
+- **"prepare jobo"** = have everything set up and ready. There's a personal cloud environment
+  named **jobo** whose setup script clones the repo to `jobo/`, installs ffmpeg,
+  `requirements.txt` + `sherpa-onnx`, TwitchDownloaderCLI, the speaker model, and the Whisper
+  large-v3 and base models. Pick it when starting a session. (Default environment is unchanged.)
+- Without that environment: clone `mn17-sys/jobo`, `pip install -r requirements.txt`.
+  Installing `anthropic` is harmless; just never use `--ai`.
+- Set `HF_HUB_DISABLE_XET=1` (Hugging Face's Xet server is blocked; the jobo env sets it).
+- If a run fails with `network blocked: allow host <something>.cloudfront.net`, that Twitch
+  video host isn't allowed by the environment's network: tell me, don't work around it.
+  (`d3stzm2eumvgb4.cloudfront.net` was added to Default once.)
+- Pushing: auto permission mode may block requesting write access / `git push`; ask me to
+  switch modes. `gh pr create` is blocked: use
+  `gh api repos/mn17-sys/jobo/pulls -f title=… -f head=… -f base=main -F body=@file`.
+- Shallow clones: after pushing a new branch, add it to `remote.origin.fetch` or the stop hook
+  keeps saying "unpushed commits".
+
+## 3. Making clips — rules (current)
+- Request looks like `streamer [game] date [count]`, e.g. `adapt fortnite 12/6/26`.
+  Default count **5** (jobo's own default is 8, so always pass the count).
+  Missing streamer or date → ask once, don't guess.
+- Several streamers: run them one after another in the order I gave.
+- One background command per streamer, from the repo root:
+  `python -m autoclipper "<streamer> [game] <date> <count>" -o "clips/<streamer>_<date with - for />" [per-streamer --cam …]`
+- **Captions OFF by default.** I write/review captions myself ("just get me the clips even if
+  the subtitling is unfinished"). Only add `--captions` when I ask for captions.
+- Take jobo's top N. **Don't** pull extra candidates and whittle them down, don't rerank yourself.
+- Never `--ai` or anything paid.
 - While rendering: no code edits, no installs, no other long commands. Check every few minutes.
-- When done: reply in 2–3 lines (clip count + folder) and **send me every .mp4 in the chat**
-  (the container is temporary, so this is how the clips reach my computer).
+- When done: 2–3 line reply (clip count + folder) and **send every .mp4 in chat** (the container
+  is temporary; that's how clips reach my computer). Sanity-check one frame for the right facecam.
 - On an error: show it and stop. No retries or fixes unless I ask.
+- Change jobo's code only when I explicitly ask for a code change.
+- If I ask to fix one clip ("only do clip 4"), touch only that clip.
 
-## Things learned the hard way
-- jobo dates a stream by its **US Eastern start time**. yt-dlp/Twitch dates are UTC, so an
-  evening stream shows up as the next day there. Use the Eastern date with jobo.
-- Without `--captions`, jobo does **not** transcribe at all (`--whisper` alone does nothing).
-- Facecam: jobo auto-detects and remembers a box per streamer in `~/.autoclipper/cams.json`
-  (wiped with each new container). On group streams it can grab the wrong person's cam.
-  - **adapt**: his stream shows 3 cams top-right; his is the big top one. Use
-    `--cam 0.677,0,0.323,0.255` (auto-detect picked Jason's cam instead).
-  - **jasontheween**: auto-detect worked (box ≈ 0.75,0.44,0.25,0.25).
-- Clips default to 15–20 s, picked from chat spikes (the streamer's own emotes) + audio
-  loudness. Chat spikes sometimes land on dead moments (e.g. sitting in the battle bus).
+## 4. When I DO ask for captions
+- `--captions` with Whisper **large-v3** (main's default). `base` mishears a lot; don't use it.
+- Style: streamer (on facecam) in **white**; second voice in a soft **light blue** ("nothing too
+  bright"); captions directly **below the facecam**.
+- **Every word** must be there and accurate. **Censor swear words** (e.g. "F*ck").
+- Two people talking at once: whoever spoke second goes in a second caption stacked below.
+- Names: pass spellings (`--vocab "Lacy, Ron, Clix"` on main). Known mishears: Caedrel→"Cajun"/
+  "Casual", Lacy→"Lacey", Fortnite→"Fortnight", Drake→"Shrake", "Ohne"→"owner".
+- **If I give you a script, it's final:** use my exact words and speakers, only sync the timing.
+- Known weak spots: speaker colors are decided per sentence, so one-word lines can get the wrong
+  color; Whisper with long name prompts once silently skipped ~8 s; Whisper's random fallback gave
+  different words each run. Parakeet (`nemo-parakeet-tdt-0.6b-v2` via `onnx-asr`, ~1 s/clip)
+  sometimes beats Whisper (got "yellow") and sometimes loses (missed "fuck").
+- Speed (4-CPU container): ~3 min for 5 clips without captions; ~8–15 min per streamer with
+  large-v3 captions.
 
-## What I've taught you about good clips
-(I'll add to this as I review clips. Follow it over anything above.)
+## 5. How jobo picks clips (and my feedback)
+- Score = audio loudness + chat rate + the streamer's own top emotes (from StreamElements) +
+  W-spam. Clips are 15–20 s, setup before the peak.
+- Same stream + same settings → same moments (chat downloads can differ by a few messages
+  between runs, which can swap the 4th/5th pick).
+- With a game in the query, jobo uses only that game's chapters of the VOD.
+- My feedback so far:
+  - "look into when chat frequency spikes, usually there are hype moments there" (picks had all
+    been LOL-emote moments). `--spike-share` exists only on the unmerged branch.
+  - Chat spikes can land on dead moments: lobby/battle bus/dashboard with chat on screen
+    (adapt 2:04:47, ohnepixel 2:28:34). These are weak.
+  - 12/6 adapt & jasontheween batches: "these clips are terrible" (before the facecam fix;
+    specifics not given yet).
+  - ohnepixel 12/7 batch: "pretty good" apart from the name fix.
+
+## 6. Dates, VODs, facecams — per streamer
+- jobo dates streams by **US Eastern start time**; Twitch/yt-dlp dates are UTC.
+- Facecam boxes are remembered in `~/.autoclipper/cams.json` (wiped each new container). The old
+  default (right-most cam) grabs the wrong person on squad streams; main's new default is
+  `largest`. Wrong box saved → `--redetect-cam` or pass `--cam x,y,w,h`.
+- **adapt** — 12/6/26 = VOD 2951606311, Fortnite 1:03:55–3:04:49. Solo cam at first, then 3 cams
+  top-right (adapt big on top; Silky (NY cap) bottom-left; Jason bottom-right).
+  Use `--cam 0.677,0,0.323,0.255` (verified). Emotes: LOL, WW, adapt2999.
+- **jasontheween** — 12/6/26 = VOD 2951558522 (started 7:14 PM ET; yt-dlp says 12/7).
+  Fortnite 2:01:42–4:06:25. Auto cam fine (≈ `0.75,0.44,0.25,0.25`). Emotes: LOL, LMFAO, WW.
+- **stableronaldo** — 12/6/26 = VOD 2951372661, Fortnite 1:21:03–3:21:50, with Lacy and Clix.
+  His cam is the big left one (blue headphones, shelves, Christmas tree). Use
+  `--cam 0.0328,0.3852,0.2536,0.2843` (verified). Emotes: LOL, LMFAO, uuh.
+  Top picks: 1:26:15, 3:04:54, 1:46:52, 2:17:17 (once 2:01:59).
+- **lacy** — 12/6/26 = VOD 2951415949, Fortnite 0:44:47–2:47:36 and 3:59:38–5:44:16 (includes
+  lobby/dashboard/IRL screens). Own cam left (Santa/clock-tower backdrop, YOUNGLE hoodie)
+  ≈ `0.027,0.369,0.24,0.26`; in lobby/dashboard it moves top-left ≈ `0.001,0.002,0.265,0.262`
+  (fixed box gave a "BATTLE ROYALE" graphic in clip 0:50:25). Emotes: LOL, uuh, LMFAO, cmonBruh.
+  Ron's 3:04:54 = Lacy's 2:15:30 (same "Drake's in my chat… OVO chain" moment; Ron ≈ Lacy + 2969 s).
+- **ohnepixel** (shown as ohnePixel) — 12/7/26 = VOD 2952001871, Fortnite 2:10:04–4:41:00, duo
+  with Caedrel. Cam on the left ≈ `0.001,0.289,0.233,0.279` (auto worked). Emotes: LOL,
+  GIGACHAD, KEKW. Needs the unmerged HLS fix to download on `main`.
+- Squad names: Clix = glasses + "CLIXMAS" sign, in-game `xset clix`; Ron = `marlonjr77`;
+  Silky = `SilkyTheDon`; Jason = `jasondaween`.
+
+## 7. What I've taught you about good clips
+(Add to this as I review clips. Follow it over anything above.)
+- Accuracy over speed when captioning; my scripts override the transcriber.
+- Hype moments live where chat *frequency* spikes, not only where one emote spikes.
+- Lobby / battle bus / menu screens are not clips.
 -
+
+## 8. Open questions for me (ask once, then record the answer here)
+- Code changes: one chat got a blanket "yes do what u need to do to fix or improve the system";
+  the latest rule is "only when I explicitly ask". Current rule = the latest one.
+- Merge `claude/hls-fmp4-init` into `main` (needs conflict resolution with PR #2)?
