@@ -24,6 +24,7 @@ class Moment:
     look: dict | None = None  # visual check of the gameplay (see visual.py)
     notes: list = field(default_factory=list)  # plain-words reasons the score was adjusted
     file: str = ""  # rendered clip's file name
+    payoff: float = -1.0  # second the streamer reacts loudest near the peak (clip anchor)
 
     def to_dict(self):
         return asdict(self)
@@ -119,7 +120,7 @@ def clip_edges(i, score, parts, pre=10, post=6, min_len=15, max_len=20):
         start, end = max(0, i - pre - 2), min(n, i + post)
         while end < n and end - start < max_len and score[end] > 0.6 * score[i]:
             end += 1
-        return (max(0, end - min_len) if end - start < min_len else start), end
+        return (max(0, end - min_len) if end - start < min_len else start), end, i
     sa = smooth(a, 3)
     lo, hi = max(0, i - 6), min(n, i + 3)
     p = lo + int(np.argmax(sa[lo:hi]))
@@ -138,7 +139,92 @@ def clip_edges(i, score, parts, pre=10, post=6, min_len=15, max_len=20):
     # start: never after the payoff's setup; end: stays within min/max length
     start = quiet(start, max(0, end - max_len), max(0, p - 3))
     end = quiet(end, start + min_len, start + max_len)
-    return start, min(end, n)
+    return start, min(end, n), p
+
+
+def tighten_edges(env, t0, payoff, *, step=0.05, pre=10, post=3, min_len=15, max_len=20,
+                  lead=0.4, tail=0.15, reach=12, react_by=None, hold=3.5):
+    """Sharper cuts from a fine loudness envelope `env` (dB every `step` s, starting at VOD
+    second `t0`). Learned from the clips that did best (Jason's Thor's hammer, 12/6):
+
+    - Start on the action: on the first real line, not in the dead air before it. The
+      earliest start is `pre` s before the payoff; from there the clip starts `lead` s
+      before the next line begins (up to ~3.5 s later), never right on the reaction. A late
+      reaction pulls the start later too, so the clip stays within `max_len`.
+    - End on the last reaction: the last stretch within `reach` s after the payoff (or up to
+      `react_by`, when chat says the moment came later) that is
+      about as loud as the loudest one is the final reaction (a teammate's stacked
+      reaction counts); the clip ends a few seconds after that shout ends.
+    - Then holds `hold` s (3-4 s) so the reaction sits, like Jason's live clip; the cut lands
+      in a gap between words 3-4.5 s after the reaction when there is one.
+    - Keeps the clip between `min_len` and `max_len` s, cutting only in gaps between words.
+    Returns (start, end) in VOD seconds, or None if there's no audio to go on."""
+    n = len(env)
+    if n < int(4 / step):
+        return None
+    T = lambda k: t0 + k * step
+    K = lambda t: int(round((t - t0) / step))
+    floor, top = np.percentile(env, 20), np.percentile(env, 95)
+    thr = min(floor + 8.0, top - 6.0)  # above this = someone talking/shouting
+    on = env > thr
+    # gaps: runs of >= 0.15 s below thr (k0, k1) = first and one-past-last silent index
+    gaps, k = [], 0
+    while k < n:
+        if not on[k]:
+            j = k
+            while j < n and not on[j]:
+                j += 1
+            if (j - k) * step >= 0.15:
+                gaps.append((k, j))
+            k = j
+        else:
+            k += 1
+
+    # end: the reaction = loudest 0.5 s within `reach` s after the payoff
+    w = max(1, int(0.5 / step))
+    lo, hi = max(0, K(payoff)), min(n, K(max(payoff + reach, react_by or 0)))
+    if hi - lo <= w:
+        return None
+    # shout level: the loudest syllable within 0.5 s (speech is choppy, so a plain average
+    # would rank a long mumble above a short scream)
+    sm = np.convolve(env, np.ones(3) / 3, mode="same")
+    pad = np.concatenate([np.full(w // 2, -120.0), sm, np.full(w - w // 2, -120.0)])
+    loud = np.lib.stride_tricks.sliding_window_view(pad, w + 1)[:n].max(axis=1)
+    peak_db = float(loud[lo:hi].max())
+    # the LAST stretch nearly as loud as the loudest: the final big reaction, not the first
+    c = lo + int(np.flatnonzero(loud[lo:hi] >= peak_db - 3)[-1])
+    earliest = payoff - pre
+    cap = T(hi) + 3  # a reaction that started in the window may finish just after it
+    # the reaction ends at the first gap after its last loud stretch (stacked reactions from
+    # teammates are already in: `c` is the LAST loud stretch); the hold below lets it sit
+    end_k = next((g0 for g0, _ in gaps if c < g0 and T(g0) <= cap), None)
+    if end_k is None:  # talking straight through to the cap: cut in the last gap before it
+        before = [g0 for g0, _ in gaps if c < g0 and T(g0) <= cap]
+        end_k = before[-1] if before else min(n - 1, K(cap))
+    r_end = T(end_k)
+    sits = [T(g0) + tail for g0, _ in gaps if r_end + hold - 0.5 <= T(g0) <= r_end + hold + 1.0]
+    end = max(sits[0] if sits else r_end + hold, payoff + post)
+
+    # start: the first line that begins at or after the earliest start
+    s_lo = max(earliest, end - max_len)
+    start = s_lo
+    for g0, g1 in gaps:
+        if T(g1) - lead >= s_lo - 0.01 and (g1 - g0) * step >= 0.3:
+            if T(g1) - lead <= min(s_lo + 3.5, T(c) - 3):
+                start = T(g1) - lead
+            break
+    # length: too short -> start earlier (back to a line start), then run on
+    if end - start < min_len:
+        start = max(t0, end - min_len)
+        prior = [T(g1) - lead for g0, g1 in gaps if T(g1) - lead <= start and (g1 - g0) * step >= 0.3]
+        if prior and start - prior[-1] <= 2:
+            start = prior[-1]
+    if end - start > max_len:  # rare: start couldn't move later; shorten the hold
+        end = start + max_len
+        inside = [T(g0) + tail for g0, _ in gaps if start + min_len <= T(g0) + tail <= end]
+        if inside:
+            end = inside[-1]
+    return round(start, 2), round(end, 2)
 
 
 def pick_moments(score, parts, *, top_k=10, min_gap=90, pre=10, post=6,
@@ -201,7 +287,7 @@ def _pick(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold,
             continue
         taken.append(int(i))
 
-        start, end = clip_edges(int(i), score, parts, pre, post, min_len, max_len)
+        start, end, p = clip_edges(int(i), score, parts, pre, post, min_len, max_len)
 
         sig = {k: float(v[i]) for k, v in parts.items()}
         if is_w:
@@ -211,7 +297,7 @@ def _pick(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold,
         else:
             kind = "loud"
         moments.append(Moment(peak=float(i), start=float(start), end=float(end),
-                              score=float(score[i]), kind=kind, signals=sig))
+                              score=float(score[i]), kind=kind, signals=sig, payoff=float(p)))
     return moments
 
 

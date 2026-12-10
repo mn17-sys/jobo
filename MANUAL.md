@@ -135,7 +135,8 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
 | Keep the video wide (16:9) | `--no-vertical` |
 | Crop to the middle instead of a blurred background | `--layout crop` |
 | Put clips in a different folder | `-o my_clips` |
-| Give clips more lead-up | `--pre 15` (seconds before the peak, default 12) |
+| Give clips more lead-up | `--pre 12` (max seconds before the payoff, default 8; the clip still starts on the first line after that) |
+| Old start/end cuts (fixed lead-up and hold) | `--loose-edges` |
 | Make clips shorter or longer | `--min-len 10 --max-len 30` (default 15–20) |
 
 Example: the best 5 W moments from hours 2–4, with captions:
@@ -231,3 +232,7 @@ few cents.
 - Check each campaign's rules for max length, captions, watermarks and which streams count.
 - Always watch a clip before posting. The bot finds the moments; you're the editor.
 - `--analyze-only` plus `review.md` is the fastest way to triage an 8-hour stream.
+- How cuts are timed (learned from Jason's Thor's hammer clip, which did best after starting
+  3 s later): each clip starts on the first real line or play, not in the dead air before
+  it, and ends ~3.5 s after the last big reaction so it sits (`--hold 4` for longer). Clips
+  stay 15-20 s. `--loose-edges` brings back the old cuts.

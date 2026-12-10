@@ -35,10 +35,17 @@ def parse_args(argv=None):
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
                    help="candidates to consider before AI reranking (default: 3x --top with --ai)")
-    p.add_argument("--pre", type=int, default=10,
-                   help="seconds of setup before the payoff (it lands ~10 s in; was 12)")
-    p.add_argument("--post", type=int, default=6,
-                   help="at least this many seconds after the payoff, to let the reaction breathe")
+    p.add_argument("--pre", type=int, default=8,
+                   help="at most this many seconds of setup before the payoff; the clip then "
+                        "starts on the first real line after that (was 10)")
+    p.add_argument("--post", type=int, default=3,
+                   help="at least this many seconds after the payoff; the clip runs on until "
+                        "the last big reaction ends (was a fixed 6)")
+    p.add_argument("--hold", type=float, default=3.5,
+                   help="seconds to hold after the last reaction so it sits (default 3.5)")
+    p.add_argument("--loose-edges", action="store_true",
+                   help="old cuts: don't snap the start to the first line or the end to the "
+                        "last reaction")
     p.add_argument("--min-len", type=int, default=15, help="min clip length (s)")
     p.add_argument("--max-len", type=int, default=20, help="max clip length (s)")
     p.add_argument("--min-gap", type=int, default=90, help="min seconds between clip peaks")
@@ -428,6 +435,31 @@ def main(argv=None):
             for a, b in ranges:
                 if (a or 0) <= m.peak <= (b or total):
                     m.start, m.end = max(m.start, a or 0), min(m.end, b or total)
+    if not args.loose_edges:  # cut on the first real line, end on the last reaction
+        for m in moments:
+            wav, off = next(((w, o) for w, o, l in pieces if w is not None and o <= m.payoff < o + len(l)),
+                            (None, 0))
+            if wav is None or m.payoff < 0:
+                continue
+            t0 = m.payoff - args.pre - 3
+            try:
+                env = audio.envelope(wav, t0 - off, max(m.payoff, m.peak + args.chat_delay)
+                                     + args.max_len + args.hold - off)
+                r = detect.tighten_edges(env, t0, m.payoff, pre=args.pre, post=args.post,
+                                         min_len=args.min_len, max_len=args.max_len,
+                                         # chat can lag less than --chat-delay: look for the
+                                         # reaction up to when chat actually went off
+                                         react_by=m.peak + args.chat_delay + 6 if msgs else None,
+                                         hold=args.hold)
+            except Exception as e:
+                log(f"  couldn't tighten {fmt_ts(m.start)} ({e})")
+                r = None
+            if r:
+                m.start, m.end = r
+                if not whole:
+                    for a, b in ranges:
+                        if (a or 0) <= m.peak <= (b or total):
+                            m.start, m.end = max(m.start, a or 0), min(m.end, b or total)
     if targets and msgs:  # label each moment with the emote chat farmed
         from .chat import top_target
         for m in moments:
