@@ -234,5 +234,5 @@ few cents.
 - `--analyze-only` plus `review.md` is the fastest way to triage an 8-hour stream.
 - How cuts are timed (learned from Jason's Thor's hammer clip, which did best after starting
   3 s later): each clip starts on the first real line or play, not in the dead air before
-  it, and ends when the last big reaction is finished instead of after a fixed hold. Clips
+  it, and ends ~3.5 s after the last big reaction so it sits (`--hold 4` for longer). Clips
   stay 15-20 s. `--loose-edges` brings back the old cuts.

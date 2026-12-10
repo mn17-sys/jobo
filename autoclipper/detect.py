@@ -143,7 +143,7 @@ def clip_edges(i, score, parts, pre=10, post=6, min_len=15, max_len=20):
 
 
 def tighten_edges(env, t0, payoff, *, step=0.05, pre=10, post=3, min_len=15, max_len=20,
-                  lead=0.4, tail=0.15, reach=12, react_by=None):
+                  lead=0.4, tail=0.15, reach=12, react_by=None, hold=3.5):
     """Sharper cuts from a fine loudness envelope `env` (dB every `step` s, starting at VOD
     second `t0`). Learned from the clips that did best (Jason's Thor's hammer, 12/6):
 
@@ -153,9 +153,10 @@ def tighten_edges(env, t0, payoff, *, step=0.05, pre=10, post=3, min_len=15, max
       reaction pulls the start later too, so the clip stays within `max_len`.
     - End on the last reaction: the last stretch within `reach` s after the payoff (or up to
       `react_by`, when chat says the moment came later) that is
-      about as loud as the loudest one is the final reaction; the clip ends when that run of
-      shouting ends (lines that follow right away,
-      as loud, count as the same reaction: stacked reactions), not after a fixed hold.
+      about as loud as the loudest one is the final reaction (a teammate's stacked
+      reaction counts); the clip ends a few seconds after that shout ends.
+    - Then holds `hold` s (3-4 s) so the reaction sits, like Jason's live clip; the cut lands
+      in a gap between words 3-4.5 s after the reaction when there is one.
     - Keeps the clip between `min_len` and `max_len` s, cutting only in gaps between words.
     Returns (start, end) in VOD seconds, or None if there's no audio to go on."""
     n = len(env)
@@ -194,21 +195,15 @@ def tighten_edges(env, t0, payoff, *, step=0.05, pre=10, post=3, min_len=15, max
     c = lo + int(np.flatnonzero(loud[lo:hi] >= peak_db - 3)[-1])
     earliest = payoff - pre
     cap = T(hi) + 3  # a reaction that started in the window may finish just after it
-    end_k = None
-    for g0, g1 in gaps:
-        if g0 <= c:
-            continue
-        if T(g0) > cap:
-            break
-        end_k = g0
-        # a stacked reaction continues if the next line comes fast and as loud
-        nxt = g1 + int(1.5 / step)
-        if (g1 - g0) * step > 0.6 or g1 >= n or float(loud[g1:nxt].max(initial=-120)) < peak_db - 4:
-            break
+    # the reaction ends at the first gap after its last loud stretch (stacked reactions from
+    # teammates are already in: `c` is the LAST loud stretch); the hold below lets it sit
+    end_k = next((g0 for g0, _ in gaps if c < g0 and T(g0) <= cap), None)
     if end_k is None:  # talking straight through to the cap: cut in the last gap before it
         before = [g0 for g0, _ in gaps if c < g0 and T(g0) <= cap]
         end_k = before[-1] if before else min(n - 1, K(cap))
-    end = max(T(end_k) + tail, payoff + post)
+    r_end = T(end_k)
+    sits = [T(g0) + tail for g0, _ in gaps if r_end + hold - 0.5 <= T(g0) <= r_end + hold + 1.0]
+    end = max(sits[0] if sits else r_end + hold, payoff + post)
 
     # start: the first line that begins at or after the earliest start
     s_lo = max(earliest, end - max_len)
@@ -224,7 +219,7 @@ def tighten_edges(env, t0, payoff, *, step=0.05, pre=10, post=3, min_len=15, max
         prior = [T(g1) - lead for g0, g1 in gaps if T(g1) - lead <= start and (g1 - g0) * step >= 0.3]
         if prior and start - prior[-1] <= 2:
             start = prior[-1]
-    if end - start > max_len:
+    if end - start > max_len:  # rare: start couldn't move later; shorten the hold
         end = start + max_len
         inside = [T(g0) + tail for g0, _ in gaps if start + min_len <= T(g0) + tail <= end]
         if inside:
