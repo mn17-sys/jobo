@@ -277,6 +277,9 @@ def main(argv=None):
     if argv and argv[0] == "rate":  # python -m autoclipper rate <folder> [scores...]
         from . import ratings
         return ratings.main(argv[1:])
+    if argv and argv[0] == "intel":  # python -m autoclipper intel <command>
+        from .intel.cli import main as intel_main
+        return intel_main(argv[1:])
     if argv and argv[0] == "hook":  # python -m autoclipper hook <clip.mp4> "text"
         from . import post
         return post.main(argv[1:])
