@@ -1,0 +1,23 @@
+{
+  "_note": "Creators to watch. priority 1 = check first. capture_basis: 'campaign' = an active clipping campaign from this creator asks for clips of their streams (our basis for processing their media); 'none' = metadata only, never download. Edit freely; `python -m autoclipper intel init` reloads it.",
+  "creators": [
+    {"name": "Jason", "priority": 1, "campaigns": "Jason (Reach) #fortnite #jasontheween",
+     "accounts": [{"platform": "twitch", "login": "jasontheween", "capture_basis": "campaign"}]},
+    {"name": "Lacy", "priority": 1, "campaigns": "Lacy pool $25K, ends 12/21 #Lacy",
+     "accounts": [{"platform": "twitch", "login": "lacy", "capture_basis": "campaign"}]},
+    {"name": "YourRAGE", "priority": 1, "campaigns": "YourRAGE pool $7.5K #YourRAGE",
+     "accounts": [{"platform": "twitch", "login": "yourragegaming", "capture_basis": "campaign"}]},
+    {"name": "Silky", "priority": 2, "campaigns": "Silky pool $7.5K #Silky",
+     "accounts": [{"platform": "twitch", "login": "silky", "capture_basis": "campaign"}]},
+    {"name": "Jynxzi", "priority": 2, "campaigns": "Jynxzi x Post Malone (12/11 stream only)",
+     "accounts": [{"platform": "twitch", "login": "jynxzi", "capture_basis": "campaign"}]},
+    {"name": "Clix", "priority": 3, "campaigns": "Clix BWW (12/9 VOD only)",
+     "accounts": [{"platform": "twitch", "login": "clix", "capture_basis": "campaign"}]},
+    {"name": "Emiru", "priority": 3, "campaigns": "Emiru (Nov 29 VOD only)",
+     "accounts": [{"platform": "twitch", "login": "emiru", "capture_basis": "campaign"}]},
+    {"name": "StableRonaldo", "priority": 4, "campaigns": "",
+     "accounts": [{"platform": "twitch", "login": "stableronaldo", "capture_basis": "none"}]},
+    {"name": "adapt", "priority": 4, "campaigns": "",
+     "accounts": [{"platform": "twitch", "login": "adapt", "capture_basis": "none"}]}
+  ]
+}
