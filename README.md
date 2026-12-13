@@ -71,7 +71,10 @@ with timestamped watch links. Add `--range 1:30:00-3:00:00` to scan only part of
 
 ## Notes
 
-- Chat replay works for Twitch VODs and YouTube streams. For Kick and other sites the
-  tool falls back to audio only (or pass `--chat-file` as a JSON list of `{"t": sec, "msg": "..."}`).
+- Chat replay works for Twitch VODs, YouTube streams and public Kick VODs. Kick also works
+  by name and date with a `kick:` prefix (`"kick:trainwreckstv 12/7/26"`); a category there
+  picks between that day's broadcasts (Kick VODs have no chapters). Kick needs curl_cffi
+  (`pip install "yt-dlp[default,curl-cffi]"`); sub-only Kick VODs are skipped. Other sites
+  fall back to audio only (or pass `--chat-file` as a JSON list of `{"t": sec, "msg": "..."}`).
 - Clip only streamers whose campaigns allow it, and follow each campaign's rules
   (length, captions, watermark, which VODs count).
