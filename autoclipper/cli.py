@@ -5,6 +5,7 @@ autoclipper  —  find funny / hype moments in a stream VOD and cut them into sh
   python -m autoclipper "jasontheween fortnite 12/7/26"   # only the Fortnite part of that day's stream
   python -m autoclipper "jasontheween 12/7/26"            # the whole stream
   python -m autoclipper "jasontheween fortnite 12/7/26 5" # 5 clips
+  python -m autoclipper "kick:trainwreckstv 12/7/26"      # Kick: same, with a kick: prefix
   python -m autoclipper ./my_vod.mp4 --top 5 --no-vertical
   python -m autoclipper URL --ai --captions          # Whisper + Claude reranking & titles
   python -m autoclipper URL --analyze-only           # just print timestamps, cut nothing
@@ -30,7 +31,7 @@ def parse_args(argv=None):
     p = argparse.ArgumentParser(prog="autoclipper", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("source", help='VOD URL, local video file, or "streamer [category] date" '
-                   '(Twitch), e.g. "jasontheween fortnite 12/7/26"')
+                   '(Twitch; prefix kick: for Kick), e.g. "jasontheween fortnite 12/7/26"')
     p.add_argument("-o", "--out", default="clips", help="output folder (default: clips)")
     p.add_argument("--top", type=int, default=8, help="max clips to output")
     p.add_argument("--candidates", type=int, default=None,
@@ -370,6 +371,16 @@ def main(argv=None):
             log(f"{len(msgs):,} chat messages")
         except Exception as e:
             log(f"Twitch chat unavailable ({e}); using audio only")
+    elif use_chat and url and "kick.com/" in url and "/videos/" in url:
+        from . import kick
+        log("downloading Kick chat...")
+        try:
+            a, b = (ranges[0] if len(ranges) == 1 else (None, None))
+            msgs = kick.fetch_chat(url, start=a, end=b, progress=log)
+            (work / "chat.json").write_text(json.dumps(msgs))
+            log(f"{len(msgs):,} chat messages")
+        except Exception as e:
+            log(f"Kick chat unavailable ({type(e).__name__}: {e}); using audio only")
     elif use_chat and url:
         from . import chat as chatmod
         log("downloading chat replay (can take a few minutes on long VODs)...")

@@ -5,6 +5,7 @@ import difflib
 import re
 from zoneinfo import ZoneInfo
 
+from .kick import is_kick, slug_of as kick_slug
 from .util import fmt_ts
 
 # Streams are dated by when they started in US Eastern time (a stream starting 8pm ET on
@@ -67,7 +68,9 @@ def parse_query(text: str):
     if date is None or len(toks) < 2:
         raise ValueError('expected "streamer [category] date", e.g. "jasontheween fortnite 12/7/26"')
     streamer = toks[0].lstrip("@").lower()
-    if "twitch.tv/" in streamer:
+    if is_kick(streamer):
+        streamer = kick_slug(streamer)
+    elif "twitch.tv/" in streamer:
         streamer = streamer.rstrip("/").split("/")[-1]
     category = " ".join(toks[1:-1]).strip() or None
     return streamer, category, date, count
@@ -119,7 +122,10 @@ def resolve(text: str, log=print):
     seconds, or [(None, None)] for the whole stream. clip_count is None if not given."""
     streamer, category, date, count = parse_query(text)
     log(f"looking for {streamer}'s stream on {date:%m/%d/%y}"
+        + (" on Kick" if is_kick(text.split()[0]) else "")
         + (f", category '{category}'" if category else " (whole stream)"))
+    if is_kick(text.split()[0]):
+        return _resolve_kick(streamer, category, date, count, log)
     vods = find_vods(streamer, date, log)
     if not vods:
         raise LookupError(f"no {streamer} VOD from {date:%m/%d/%y} (it may be deleted, "
@@ -153,6 +159,29 @@ def resolve(text: str, log=print):
             log(f"  {category}: {fmt_ts(a)} - {fmt_ts(b)}")
     label = f"{streamer}_{_norm(category).replace(' ', '-') if category else 'full'}_{date:%m-%d-%y}"
     return url, rngs, label, count
+
+
+def _resolve_kick(slug, category, date, count, log):
+    """Kick VODs carry one category for the whole broadcast (no chapters), so a category
+    picks between that day's broadcasts rather than cutting time ranges inside one."""
+    from . import kick
+    vods = kick.find_vods(slug, date, TZ, log)
+    if not vods:
+        raise LookupError(f"no public Kick VOD from {slug} on {date:%m/%d/%y} (sub-only VODs "
+                          "need a subscription; try the day before/after)")
+    if category:
+        match = [v for v in vods if category_matches(category, v["category"])]
+        if not match:
+            cats = sorted({v["category"] or "?" for v in vods})
+            raise LookupError(f"{slug} didn't stream '{category}' on Kick on {date:%m/%d/%y} "
+                              f"(categories: {', '.join(cats)})")
+        vods = match
+    if len(vods) > 1:
+        log(f"  {len(vods)} matching streams that day; using the longest")
+    v = max(vods, key=lambda v: v["duration"])
+    log(f"  {v['title']} [{v['category']}] {fmt_ts(v['duration'])}")
+    label = f"{slug}_{_norm(category).replace(' ', '-') if category else 'full'}_{date:%m-%d-%y}"
+    return v["url"], [(None, None)], label, count
 
 
 def info_dur(info):

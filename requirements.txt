@@ -1,5 +1,6 @@
 numpy>=1.26
-yt-dlp>=2024.10
+# curl-cffi: Kick sits behind Cloudflare and needs a browser fingerprint
+yt-dlp[default,curl-cffi]>=2026.12
 chat-downloader>=0.2.8
 # facecam detection (4.x bundles the face model)
 opencv-python-headless>=4.8,<5
