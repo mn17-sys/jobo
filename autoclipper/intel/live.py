@@ -16,7 +16,6 @@ Design:
     after `max_gap_s` without new segments."""
 import collections
 import datetime as dt
-import json
 import re
 import subprocess
 import sys
@@ -26,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..util import fmt_ts, robust_z, smooth
+from ..util import fmt_ts
 from . import db as dbm
 from . import scoring
 

@@ -271,7 +271,6 @@ def _pick_gap(score, parts, top_k, min_gap, pre, post, min_len, max_len, thresho
 
 def _pick(score, parts, top_k, min_gap, pre, post, min_len, max_len, threshold,
           only_w, min_w_share) -> list[Moment]:
-    n = len(score)
     order = np.argsort(score)[::-1]
     taken: list[int] = []
     moments = []

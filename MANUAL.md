@@ -107,6 +107,16 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
   The facecam is found automatically in every clip, so layout changes (lobby, dashboard) are
   followed. If several cams are on screen (squad streams), the streamer's own cam is the biggest
   one. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`/`right`.
+- **Cut exact moments yourself:** `python -m autoclipper.cut frames VOD sheet.jpg 1:02:03 1:05:00` shows the
+  picture at those times; `python -m autoclipper.cut clip VOD out.mp4 cam:0.0,0.6,0.25,0.35:0.5 1:02:03-1:02:20`
+  cuts it (several ranges are joined). Layouts: `--help`.
+- **Transcribe a whole stream fast:** `python -m autoclipper.cut audio VOD a.wav`, then
+  `python -m autoclipper.stt a.wav stream.txt` (about 4 minutes per hour of stream on 4 cores).
+- **Check finished clips:** `python -m autoclipper.qc FOLDER` prints PASS, WARN or FAIL with the reason for each.
+- **Captions for a finished clip (best quality):** `python -m autoclipper.subs draft CLIP.mp4
+  --streamer theburntpeanut` writes `CLIP.subs.txt`: every line with its time, words and speaker
+  (W white = streamer, B light blue, Y yellow), and a `?` on lines to check. Fix those, then
+  `python -m autoclipper.subs burn CLIP.mp4 --hook "..."`. For a VTuber give `--cam` a box around the avatar.
 - **Captions:** add `--captions` for word-by-word captions just under the facecam. The
   streamer on facecam is captioned in **white** and every other voice (Discord, duo
   partners) in **light blue**. The bot learns the streamer's voice from their own VOD.

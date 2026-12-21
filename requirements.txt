@@ -6,7 +6,10 @@ chat-downloader>=0.2.8
 opencv-python-headless>=4.8,<5
 # optional: transcripts + captions
 faster-whisper>=1.0
-# optional: tell the streamer's voice from teammates' (caption colours)
+# optional: fast stream transcripts (autoclipper.stt), and telling voices apart (caption colours)
 sherpa-onnx>=1.10
 # optional: AI reranking + titles
 anthropic>=2.0
+# optional: autoclipper.subs reads the streamer's mouth (also: apt install libegl1 libgles2)
+mediapipe>=0.10
+pillow>=10

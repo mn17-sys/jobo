@@ -2,6 +2,7 @@
 segments that cover it. Pure Python (honours HTTPS_PROXY), parallel, no ffmpeg networking."""
 import re
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -20,9 +21,20 @@ def _get(url: str, tries: int = 4) -> bytes:
                 from urllib.parse import urlparse
                 raise RuntimeError(f"network blocked: allow host {urlparse(url).hostname} "
                                    "in this environment's network settings") from None
-            if i == tries - 1:
+            if i == tries - 1 or getattr(e, "code", 0) in (403, 404):  # trying again won't help
                 raise
             time.sleep(1.5 * (i + 1))
+
+
+def _segment(url: str) -> bytes:
+    """One segment. Twitch renames parts it muted (12.ts -> 12-muted.ts) and refuses the old name."""
+    try:
+        return _get(url)
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 404):
+            raise
+        other = url.replace("-muted.", ".") if "-muted." in url else re.sub(r"\.(ts|mp4)(?=$|\?)", r"-muted.\1", url)
+        return _get(other, 2)
 
 
 def _playlist(m3u8_url: str):
@@ -64,7 +76,7 @@ def download_range(m3u8_url: str, out: Path, start=None, end=None, workers=16):
     with ThreadPoolExecutor(workers) as ex, open(out, "wb") as f:
         if init:  # fMP4 playlist: segments are unreadable without the init segment
             f.write(_get(init))
-        for data in ex.map(lambda s: _get(s[2]), pick):  # map keeps order
+        for data in ex.map(lambda s: _segment(s[2]), pick):  # map keeps order
             f.write(data)
     return pick[0][0]
 

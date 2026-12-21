@@ -1,5 +1,4 @@
 """Unit tests for the stream-intelligence layer (no network)."""
-import json
 
 import numpy as np
 import pytest

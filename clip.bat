@@ -31,10 +31,10 @@ set "folder=clips\%streamer%_%day:/=-%"
 
 echo.
 echo Clipping %count% from %streamer% %game% %day% ...
-echo (First run with captions downloads the speech model - this one takes longer.)
+echo (Captions are off. Pick a clip, then: python -m autoclipper.subs draft CLIP.mp4)
 echo.
 
-%PY% -m autoclipper "%streamer% %game% %day% %count%" --captions --whisper base -o "%folder%"
+%PY% -m autoclipper "%streamer% %game% %day% %count%" -o "%folder%"
 
 if errorlevel 1 (
   echo.
