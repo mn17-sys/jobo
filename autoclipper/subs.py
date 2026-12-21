@@ -7,8 +7,8 @@ Who is talking is decided from two independent signals:
   voice  the clip's speech is grouped by voice (speaker embeddings);
   mouth  the streamer is the voice whose lines move the mouth on camera. Real faces are read
          with MediaPipe, cartoon avatars (VTubers) by following their coloured lips.
-The words come from two Whisper models that fail differently; where they disagree, or where
-voice and mouth disagree, the line starts with "?" so a person checks that line only.
+The words come from three speech models that fail differently, by vote. A line starts with "?" where
+no two agree or voice and mouth disagree (check it), and with "~" where one of the three dissents.
 """
 import argparse
 import json
@@ -21,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import stt
 from .render import _ass_time, _style_color, censor
 
 SR = 16000
@@ -29,7 +30,7 @@ FACE_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/fac
 UVR_URL = ("https://github.com/k2-fsa/sherpa-onnx/releases/download/source-separation-models/"
            "UVR_MDXNET_9482.onnx")
 W, B, Y = "W", "B", "Y"  # streamer (white), second voice (light blue), third voice (yellow)
-SOLO = 0.7        # a word only one model heard is kept above this probability
+SOLO, SOLO3 = 0.7, 0.95  # a word only one of two / three models heard is kept above this probability
 EDGE = 60         # px kept clear at each side
 
 
@@ -78,24 +79,31 @@ def _align(a, b):
     return out[::-1]
 
 
-def vote(first, second):
-    """Merge two transcripts -> [{s, e, t, ok, alt}]. ok=False: the models disagree here; alt is
-    what the other one heard ("" = nothing). Words left out are attached to a neighbour's alt."""
+def vote(*heard):
+    """Merge transcripts -> [{s, e, t, ok, sure, alt}]. The spelling most models heard wins.
+    sure: all agree; ok: at least two do; alt: what the others heard ("" = nothing).
+    Words only one model heard, and doubted itself, are returned separately.
+    Times come from the first and last (their average was closest to hand-timed captions)."""
+    slots = [[w] for w in heard[0]]
+    for n, h in enumerate(heard[1:], 1):
+        rep = [max((w for w in s if w), key=lambda w: w[3]) for s in slots]
+        slots = [(slots[i] if i is not None else [None] * n) + [h[j] if j is not None else None]
+                 for i, j in _align(rep, h)]
     out, dropped = [], []
-    for i, j in _align(first, second):
-        x, y = first[i] if i is not None else None, second[j] if j is not None else None
-        if x and y:
-            same = _norm(x[2]) == _norm(y[2])
-            best, other = (x, y) if same or x[3] >= y[3] else (y, x)
-            # the average of both clocks was closest to hand-timed captions
-            out.append(dict(s=(x[0] + y[0]) / 2, e=(x[1] + y[1]) / 2, t=best[2], ok=same,
-                            alt="" if same else other[2], late=abs(x[0] - y[0])))
-        else:
-            z = x or y
-            if z[3] >= SOLO:
-                out.append(dict(s=z[0], e=z[1], t=z[2], ok=False, alt=""))
-            else:
-                dropped.append(z)
+    for s in slots:
+        got, forms = [w for w in s if w], {}
+        for w in got:
+            forms.setdefault(_norm(w[2]), []).append(w)
+        best = max(forms.values(), key=lambda v: (len(v), max(w[3] for w in v)))
+        word = max(best, key=lambda w: w[3])
+        if len(got) == 1 and word[3] < (SOLO if len(heard) < 3 else SOLO3):
+            dropped.append(word)
+            continue
+        clock = [w for w in (s[0], s[-1]) if w] or got
+        others = [w[2] for v in forms.values() if v is not best for w in v]
+        out.append(dict(s=sum(w[0] for w in clock) / len(clock), e=sum(w[1] for w in clock) / len(clock), t=word[2],
+                        ok=len(best) >= 2, sure=len(best) == len(heard), alt="/".join(dict.fromkeys(others)),
+                        late=max(w[0] for w in clock) - min(w[0] for w in clock)))
     out.sort(key=lambda w: w["s"])
     return out, dropped
 
@@ -115,8 +123,9 @@ def isolate(clip, log=print):
 
 
 def hear(x, voices, log=print):
-    """The big model on the full sound + a mid one on the isolated voices: on ten captioned clips
-    this pair made the fewest mistakes (about 19% of words, against 24% for small.en alone)."""
+    """Three models that fail differently: Whisper large-v3-turbo and Parakeet on the full sound, Whisper
+    medium.en on the isolated voices. Best mix on ten captioned clips: 17% of words wrong, against
+    18-24% for any one model."""
     os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
     from faster_whisper import WhisperModel
     H = []
@@ -136,6 +145,12 @@ def hear(x, voices, log=print):
                 heard.append((w.start, max(w.end, w.start + 0.05), w.word.strip(), w.probability))
         H.append(heard)
         del m
+    try:
+        log("listening with parakeet...")
+        rec = stt.recognizer(os.cpu_count() or 2)
+        H.insert(1, [(*w, 0.8) for w in stt.words(x, rec, stream=False)])  # it gives no probabilities
+    except Exception as e:  # noqa: BLE001 - two models still make a usable draft
+        log(f"parakeet skipped ({e}); two models only")
     return vote(*H)
 
 
@@ -420,15 +435,20 @@ def draft(clip: Path, cam=(0, 0, 1080, 800), kind="auto", names=(), skin=None, l
     rows = []
     for p, (sp, conf) in zip(ph, lab):
         for c in chunk(p):
-            note = []
-            if not all(w["ok"] for w in c):
-                note.append("words? " + " ".join(w["t"] if w["ok"] else f"[{w['t']}|{w['alt'] or '-'}]" for w in c))
+            note, mark = [], "?"
+            if not all(w["sure"] for w in c):
+                note.append("words? " + " ".join(w["t"] if w["sure"] else f"[{w['t']}|{w['alt'] or '-'}]" for w in c))
+                if all(w["ok"] for w in c):
+                    mark = "~"
             if conf < SURE:
                 note.append(f"speaker? {conf:.0%}")
+                mark = "?"
             if c[0].get("late", 0) > 0.3:
                 note.append("start time? the models differ")
+                mark = "?"
             s = c[0]["s"]
-            rows.append([s, max(c[-1]["e"], s + 0.25), sp, " ".join(w["t"] for w in c), "; ".join(note)])
+            rows.append([s, max(c[-1]["e"], s + 0.25), sp, " ".join(w["t"] for w in c),
+                         ("~" if note and mark == "~" else "") + "; ".join(note)])
     for z in _group(dropped):
         rows.append([z[0][0], z[-1][1], "-", " ".join(w[2] for w in z), "maybe a line here: only one model heard it"])
     # loud speech-like stretches nobody transcribed
@@ -455,13 +475,13 @@ def _group(ws, gap=0.6):
 
 
 HEAD = """# W = streamer (white), B = second voice (light blue), Y = third voice (yellow), - = left out
-# "?" = check this line. Fix words, times or the letter, then: python -m autoclipper.subs burn CLIP
+# "?" = check this line, "~" = probably right (one of three models heard something else). Fix words, times or the letter, then: python -m autoclipper.subs burn CLIP
 """
 
 
 def write(rows, path: Path):
     path.write_text(HEAD + "".join(
-        f"{'?' if n else ' '} {s:6.2f} {e:6.2f} | {sp} | {t}{'   # ' + n if n else ''}\n"
+        f"{'~' if n[:1] == '~' else '?' if n else ' '} {s:6.2f} {e:6.2f} | {sp} | {t}{'   # ' + n.lstrip('~') if n else ''}\n"
         for s, e, sp, t, n in rows), encoding="utf-8")
 
 
@@ -471,7 +491,7 @@ def parse(path: Path):
         line = line.split("   # ")[0].rstrip()
         if not line.strip() or line.startswith("#"):
             continue
-        m = re.match(r"^\??\s*([\d.]+)\s+([\d.]+)\s*\|\s*([WBY-])\s*\|\s*(.*)$", line)
+        m = re.match(r"^[?~]?\s*([\d.]+)\s+([\d.]+)\s*\|\s*([WBY-])\s*\|\s*(.*)$", line)
         if not m or float(m[2]) <= float(m[1]):
             sys.exit(f"{path.name} line {k}: can't read {line!r}")
         if m[3] != "-" and m[4]:

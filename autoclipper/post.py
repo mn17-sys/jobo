@@ -2,7 +2,6 @@
 overlay (big text in the middle of the screen for the first ~2 seconds).
 
 Background music is left to you on purpose."""
-import json
 import re
 from pathlib import Path
 

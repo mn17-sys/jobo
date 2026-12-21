@@ -210,7 +210,7 @@ def write_review(path, title, streamer, url, moments, msgs, chat_delay):
 def sample_frames(url, local, info, times, work, max_height):
     """Grab one still per time (VOD seconds) as BGR arrays."""
     import cv2
-    from . import download, hls
+    from . import hls
     from .util import run
     frames = []
     fmt = hls.pick_format(info, audio_only=False, max_height=max_height) if url and info else None
@@ -563,7 +563,7 @@ def main(argv=None):
                 r = None
             if r:
                 m.ai_score, m.title, m.reason = r["score"], r["title"], r["reason"]
-                m.reason = (f"[chat spammed W] " if m.kind == "W" else "") + m.reason
+                m.reason = ("[chat spammed W] " if m.kind == "W" else "") + m.reason
                 m.kind = "W" if m.kind == "W" and r["category"] != "not_a_clip" else r["category"]
                 m.start, m.end = r["start"], r["end"]
                 log(f"  {fmt_ts(m.peak)}  {r['score']:.1f}/10  {r['category']:<9} {r['title']}")

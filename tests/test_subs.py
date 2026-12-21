@@ -18,6 +18,13 @@ def test_vote_marks_disagreement_and_keeps_dropped_words():
     assert [d[2] for d in dropped] == ["uh"]
 
 
+def test_three_models_vote():
+    a, b = [w(0, .3, "nine", .9), w(1, 1.2, "um", .8)], [w(0, .3, "ninth", .5)]
+    words, dropped = subs.vote(a, [w(.1, .4, "ninth.", .8)], b)
+    assert [(x["t"], x["ok"], x["sure"], x["alt"]) for x in words] == [("ninth.", True, False, "nine")]
+    assert words[0]["s"] == 0 and [d[2] for d in dropped] == ["um"]
+
+
 def test_respell():
     ws = [dict(t="Dante's"), dict(t="Closey,"), dict(t="dance")]
     assert [x["t"] for x in subs.respell(ws, ["Dantes", "Closey=Cloakzy"])] == ["Dantes", "Cloakzy,", "dance"]
@@ -44,8 +51,9 @@ def test_who_uses_mouth_to_pick_the_streamer():
 
 def test_file_round_trip(tmp_path):
     p = tmp_path / "a.subs.txt"
-    subs.write([[1.0, 2.0, "W", "hello # one", "speaker? 60%"], [2.0, 3.0, "-", "junk", ""]], p)
-    assert subs.parse(p) == [(1.0, 2.0, "W", "hello # one")]
+    subs.write([[0.5, 1.0, "B", "hi", "~words? [hi|high]"], [1.0, 2.0, "W", "hello # one", "speaker? 60%"], [2.0, 3.0, "-", "junk", ""]], p)
+    assert subs.parse(p) == [(0.5, 1.0, "B", "hi"), (1.0, 2.0, "W", "hello # one")]
+    assert [x[0] for x in p.read_text().splitlines()[2:]] == ["~", "?", " "]
     p.write_text("1.0 0.5 | W | backwards\n")
     with pytest.raises(SystemExit):
         subs.parse(p)

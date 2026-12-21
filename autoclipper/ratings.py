@@ -8,7 +8,6 @@ shrunk toward zero when there are only a few ratings. Per streamer when there ar
 otherwise across all streamers."""
 import csv
 import datetime as dt
-import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
