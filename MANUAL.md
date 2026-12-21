@@ -107,6 +107,10 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
   The facecam is found automatically in every clip, so layout changes (lobby, dashboard) are
   followed. If several cams are on screen (squad streams), the streamer's own cam is the biggest
   one. Override with `--cam x,y,w,h` (fractions of the frame) or `--cam-side left`/`right`.
+- **Captions for a finished clip (best quality):** `python -m autoclipper.subs draft CLIP.mp4
+  --streamer theburntpeanut` writes `CLIP.subs.txt`: every line with its time, words and speaker
+  (W white = streamer, B light blue, Y yellow), and a `?` on lines to check. Fix those, then
+  `python -m autoclipper.subs burn CLIP.mp4 --hook "..."`. For a VTuber give `--cam` a box around the avatar.
 - **Captions:** add `--captions` for word-by-word captions just under the facecam. The
   streamer on facecam is captioned in **white** and every other voice (Discord, duo
   partners) in **light blue**. The bot learns the streamer's voice from their own VOD.
