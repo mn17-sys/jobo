@@ -64,3 +64,12 @@ def test_long_lines_shrink_to_fit():
     text, shrunk = subs.ass([(0, 1, "W", "grandmaster adc challenger player")])
     assert shrunk and "\\fs76" not in text
     assert "SH*T" in subs.ass([(0, 1, "W", "oh shit")])[0]
+
+
+def test_hook_newline_typo_and_banned_name(tmp_path):
+    setup = tmp_path / "s.json"
+    setup.write_text('{"_never": {"pge ?4": "write PGE"}}')
+    assert subs.clean_hook(r"PGE saw this\nand did THIS", setup) == r"PGE saw this\Nand did THIS"
+    assert subs.clean_hook(r"One\NTwo", setup) == r"One\NTwo"
+    with pytest.raises(SystemExit, match="write PGE"):
+        subs.clean_hook(r"PGE4 did\NTHIS", setup)

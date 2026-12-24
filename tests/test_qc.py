@@ -38,3 +38,9 @@ def test_louder_copy(tmp_path):
     make(tmp_path / "a.mp4", audio="sine=f=300:d=12,volume=-25dB")
     qc.main([str(tmp_path), "--fix-loudness"])
     assert "quiet" not in "; ".join(qc.check(tmp_path / "normalized" / "a_loud.mp4")[3])
+
+
+def test_slurs_are_found_and_lookalikes_are_not():
+    words = [(1.0, 1.2, "Bigger"), (2.0, 2.3, "retired,"), (3.2, 3.5, "Retard."), (4, 4.2, "spicy"), (5, 5.2, "chinks")]
+    got = qc.slurs(words)
+    assert len(got) == 2 and "3.2s" in got[0] and "5.0s" in got[1]

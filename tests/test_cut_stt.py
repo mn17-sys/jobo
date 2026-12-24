@@ -1,3 +1,4 @@
+import json
 import subprocess
 import urllib.error
 
@@ -87,3 +88,29 @@ def test_a_video_file_can_be_the_source(vod, tmp_path):
     assert abs(cut._length(out) - 3) < 0.08
     with pytest.raises(SystemExit, match="all"):
         cut.main(["clip", vod, str(out), "raw", "all"])
+
+
+def test_transcribe_continues_a_live_stream(tmp_path, monkeypatch):
+    import wave
+    from autoclipper import stt
+    wav, out = tmp_path / "a.wav", tmp_path / "t.txt"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(stt.SR)
+        w.writeframes(b"\0\0" * stt.SR * 30)
+    out.write_text("0:00:05 kept line\n0:00:21 replaced line\n")
+    did = []
+
+    class Pool:
+        def __init__(self, n): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+        def imap_unordered(self, f, jobs):
+            for j in jobs:
+                did.append(j[1])
+                j[3].write_text(json.dumps([[25.0, 25.3, "new"]]))
+                yield
+    monkeypatch.setattr(stt, "model", lambda log: None)
+    monkeypatch.setattr(stt.mp, "get_context", lambda k: type("C", (), {"Pool": Pool}))
+    stt.transcribe(wav, out, start=20)
+    assert did == [20] and out.read_text() == "0:00:05 kept line\n0:00:25 new\n"

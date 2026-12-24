@@ -513,6 +513,17 @@ def fit(text, size, width, font="Inter Black"):
     return min(size, int(width / widest))
 
 
+def clean_hook(text, setup: Path):
+    """"\\n" typed for "\\N" would shrink the hook to one tiny line. The setup file's "_never" words
+    ({regex: what to write instead}) stop the burn: a name spelled wrong can't be fixed after posting."""
+    text = re.sub(r"\s*(?:\\n|\n)\s*", r"\\N", text)
+    never = json.loads(setup.read_text(encoding="utf-8")).get("_never", {}) if setup.exists() else {}
+    for pat, say in never.items():
+        if m := re.search(pat, text.replace(r"\N", " "), re.I):
+            sys.exit(f"hook says {m[0]!r}: {say}")
+    return text
+
+
 def ass(rows, hook=None, y=668, hook_y=830, size=76, hook_len=2.0):
     st = lambda n, c, sz, y, box: (f"Style: {n},{'Inter ExtraBold' if box else 'Inter Black'},{sz},{c},{c},"  # noqa: E731
                                    + ("&H28000000,&H28000000" if box else "&H00000000,&H00000000")
@@ -574,7 +585,8 @@ def main(argv=None):
         print(txt.read_text(encoding="utf-8"))
         print(f"{sum(bool(r[4]) for r in rows)} of {len(rows)} lines to check -> {txt}")
         return
-    text, shrunk = ass(parse(txt), a.hook, a.y, a.hook_y)
+    hook = clean_hook(a.hook, a.setup) if a.hook else None
+    text, shrunk = ass(parse(txt), hook, a.y, a.hook_y)
     sub = a.clip.with_suffix(".ass")
     sub.write_text(text, encoding="utf-8")
     out = a.out or a.clip.with_name(a.clip.stem + "_captions.mp4")
