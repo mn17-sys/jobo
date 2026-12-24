@@ -23,17 +23,11 @@ from pathlib import Path
 
 from . import hls
 from .render import CAM_H
+from .stt import seconds
 
 VIDEO = "1080p60/1080p/best[height<=1080]/best"
 SMALL = "360p/360p30/480p/480p30/worst[height>=360]/worst"
 AUDIO = "audio_only/Audio_Only/worst"
-
-
-def seconds(x: str) -> float:
-    t = 0.0
-    for v in str(x).split(":"):
-        t = t * 60 + float(v)
-    return t
 
 
 def playlist(vod: str, fmt: str = VIDEO) -> str:
@@ -128,6 +122,7 @@ def clip(vod, out, layout, ranges, fps=None, crf=19):
                       f"[{i}:a]atrim=start={off:.3f}:duration={b - a:.3f},asetpts=PTS-STARTPTS[a{i}];")
             pads += f"[v{i}][a{i}]"
         graph += f"{pads}concat=n={len(ranges)}:v=1:a=1[in][aout];" + vf
+        out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(out.stem + ".part.mp4")
         _ffmpeg(*inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[aout]", "-c:v", "libx264",
                 "-preset", "veryfast", "-crf", crf, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k",

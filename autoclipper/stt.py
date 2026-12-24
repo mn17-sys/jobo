@@ -1,6 +1,7 @@
 """Fast, free transcription of whole streams with NVIDIA Parakeet (runs on any CPU).
 
   python -m autoclipper.stt STREAM.wav OUT.txt               # "h:mm:ss text" lines; stops and resumes
+  python -m autoclipper.stt STREAM.wav OUT.txt --from 4:40:00 # keep OUT.txt up to there, add only the rest
   python -m autoclipper.stt STREAM.wav --at 1:02:00-1:02:40  # every word with its time, to set clip edges
 
 On ten hand-captioned clips it got 18% of words wrong, against 23% for Whisper base.en, and it
@@ -132,6 +133,13 @@ def lines(ws):
     return [(g[0][0], " ".join(w[2] for w in g)) for g in sentences(ws)]
 
 
+def seconds(x) -> float:
+    t = 0.0
+    for v in str(x).split(":"):
+        t = t * 60 + float(v)
+    return t
+
+
 def _wav(path, a, b):
     import wave
     with wave.open(str(path)) as w:
@@ -151,8 +159,9 @@ def _job(q):
     tmp.replace(out)
 
 
-def transcribe(wav, out, procs=None, log=print):
-    """Transcribe a wav to `out`. Finished 10-minute parts are kept until all are done."""
+def transcribe(wav, out, procs=None, log=print, start=0):
+    """Transcribe a wav to `out`. Finished 10-minute parts are kept until all are done.
+    start: seconds already in `out` (a stream that was still live); only the rest is transcribed."""
     import wave
     with wave.open(str(wav)) as w:
         dur = w.getnframes() / w.getframerate()
@@ -160,14 +169,16 @@ def transcribe(wav, out, procs=None, log=print):
     parts.mkdir(parents=True, exist_ok=True)
     model(log)
     # a part starts where the last one ended; a word on the seam may be cut (1 in ~1,500)
-    jobs = [(str(wav), a, min(dur, a + PART), parts / f"{a:06d}.json") for a in range(0, int(dur) or 1, PART)]
+    jobs = [(str(wav), a, min(dur, a + PART), parts / f"{a:06d}.json") for a in range(int(start), int(dur) or 1, PART)]
     todo = [j for j in jobs if not j[3].exists()]
     if todo:
         with mp.get_context("spawn").Pool(min(procs or os.cpu_count() or 2, len(todo))) as pool:
             for i, _ in enumerate(pool.imap_unordered(_job, todo), 1):
                 log(f"  {i}/{len(todo)} parts")
     ws = [tuple(w) for j in jobs for w in json.loads(j[3].read_text())]
-    text = "".join(f"{int(s) // 3600}:{int(s) % 3600 // 60:02d}:{int(s) % 60:02d} {t}\n" for s, t in lines(ws))
+    old = out.read_text(encoding="utf-8").splitlines(keepends=True) if start and out.exists() else []
+    text = "".join(k for k in old if seconds(k.split(" ", 1)[0]) < int(start))
+    text += "".join(f"{int(s) // 3600}:{int(s) % 3600 // 60:02d}:{int(s) % 60:02d} {t}\n" for s, t in lines(ws))
     tmp = Path(str(out) + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(out)
@@ -183,9 +194,9 @@ def main():
     ap.add_argument("out", nargs="?")
     ap.add_argument("--at", nargs="+", metavar="START-END")
     ap.add_argument("--procs", type=int)
+    ap.add_argument("--from", dest="start", default="0", metavar="H:MM:SS")
     a = ap.parse_args()
     if a.at:
-        from .cut import seconds
         rec = recognizer(os.cpu_count() or 2)
         for r in a.at:
             s, e = map(seconds, r.split("-"))
@@ -195,7 +206,7 @@ def main():
         return
     if not a.out:
         ap.error("give an output file, or --at START-END")
-    print(f"{a.out}: {transcribe(a.wav, a.out, a.procs):,} words")
+    print(f"{a.out}: {transcribe(a.wav, a.out, a.procs, start=seconds(a.start)):,} words")
 
 
 if __name__ == "__main__":
