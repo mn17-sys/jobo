@@ -1,6 +1,7 @@
 """Chat signal: message-rate spikes and reaction emotes. The best hype detector there is."""
 import re
 from collections import Counter
+from functools import lru_cache
 
 import numpy as np
 
@@ -90,17 +91,15 @@ def is_w_spam(text: str) -> bool:
     return w > 0 and all(_W_TOKEN.match(t) or t in _W_FILLER for t in toks)
 
 
-def _hits(text: str, vocab) -> int:
-    t = text.lower()
-    toks = set(_word.findall(t))
-    n = 0
-    for v in vocab:
-        if " " in v:
-            n += v in t
-        else:
-            n += v in toks or (len(v) > 3 and v in t)
-    # "LMAOOOO", "KEKWWW": stretched words count too
-    return n
+def _hits(vocab):
+    """vocab -> fn(lowercase text) -> how many of its entries the text contains. Entries of up
+    to 3 characters must stand alone; longer ones match anywhere ("LMAOOOO", "KEKWWW")."""
+    short = {v for v in vocab if len(v) <= 3}
+    long = [v for v in vocab if len(v) > 3]
+
+    def count(t):
+        return len(short.intersection(_word.findall(t))) + sum(v in t for v in long)
+    return count
 
 
 def fetch_chat(url: str, max_messages: int | None = None, start=None, end=None,
@@ -155,19 +154,29 @@ def chat_series(msgs: list[dict], n_seconds: int, targets=None):
     hype = np.zeros(n_seconds)
     support = np.zeros(n_seconds)
     about_gift = gift_reactions(msgs)
+    n_funny, n_hype = _hits(FUNNY), _hits(HYPE)
+
+    @lru_cache(maxsize=100_000)  # chat repeats itself: "KEKW" is read once, not 20,000 times
+    def read(msg):
+        """(support, None for a notice or this line's funny, hype, W and target hits)"""
+        sup = support_weight(msg)
+        if is_notice(msg):
+            return sup, None
+        low = msg.lower()
+        return sup, (min(n_funny(low), 2), min(n_hype(low), 2), is_w_spam(msg), tscore(msg) if tscore else 0)
+
     for k, m in enumerate(msgs):
         s = int(m["t"])
         if 0 <= s < n_seconds:
-            sw = support_weight(m["msg"])
-            support[s] += sw
-            if is_notice(m["msg"]) or k in about_gift:
+            sup, hits = read(m["msg"])
+            support[s] += sup
+            if hits is None or k in about_gift:
                 continue
             rate[s] += 1
-            funny[s] += min(_hits(m["msg"], FUNNY), 2)
-            hype[s] += min(_hits(m["msg"], HYPE), 2)
-            wspam[s] += is_w_spam(m["msg"])
-            if tscore:
-                target[s] += tscore(m["msg"])
+            funny[s] += hits[0]
+            hype[s] += hits[1]
+            wspam[s] += hits[2]
+            target[s] += hits[3]
     return rate, funny, hype, wspam, target, support
 
 
