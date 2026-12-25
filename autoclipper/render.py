@@ -62,16 +62,15 @@ def _style_color(name_or_hex: str) -> str:
 HOLD = 0.35  # a caption stays up this long after its last word (unless the same speaker goes on)
 
 
-def _speaker(wd) -> int:
-    """0 = the streamer on facecam, 1 = another voice. Words are (start, end, text) or
+def _speaker(wd) -> str:
+    """"W" = the streamer on facecam, "B" = another voice. Words are (start, end, text) or
     (start, end, text, is_primary, ...)."""
-    return 0 if len(wd) <= 3 or wd[3] else 1
+    return "W" if len(wd) <= 3 or wd[3] else "B"
 
 
-def caption_lines(words, clip_start, clip_end, do_censor=True):
+def caption_lines(words, clip_start, clip_end):
     """Group words into 1-3 word captions, one speaker each. Returns
-    [(start, end, text, speaker, row)] in clip time; row 1 = stacked below row 0, used when
-    the other person talks while the first caption is still up."""
+    [(start, end, speaker, text)] in clip time, the rows of a .subs.txt file (see subs.py)."""
     words = [x for x in words if x[1] > clip_start and x[0] < clip_end and x[2]]
     chunks, cur = [], []
     for wd in words:
@@ -88,29 +87,24 @@ def caption_lines(words, clip_start, clip_end, do_censor=True):
     for ch in chunks:
         s = max(0.0, ch[0][0] - clip_start)
         e = min(clip_end - clip_start, ch[-1][1] - clip_start + HOLD)
-        text = " ".join(censor(x[2]) if do_censor else x[2] for x in ch)
-        lines.append([s, e, text, _speaker(ch[0]), 0])
+        lines.append([s, e, _speaker(ch[0]), " ".join(x[2] for x in ch)])
     last = {}  # the same speaker's next caption replaces their previous one
     for ln in lines:
-        prev = last.get(ln[3])
+        prev = last.get(ln[2])
         if prev is not None and prev[1] > ln[0]:
             prev[1] = ln[0]
-        last[ln[3]] = ln
-    for k, ln in enumerate(lines):  # other speaker still up -> whoever started second goes below
-        up = [o for o in lines[:k] if o[3] != ln[3] and o[1] > ln[0]]
-        if up:
-            ln[4] = 1 - up[-1][4]
+        last[ln[2]] = ln
     return [tuple(ln) for ln in lines if ln[1] > ln[0]]
 
 
-def write_captions(words, clip_start, clip_end, path: Path, vertical: bool, seam: bool = False,
+def write_captions(lines, path: Path, vertical: bool, seam: bool = False,
                    primary_color="white", secondary_color="softblue", do_censor: bool = True):
     """Short-form style captions: 1-3 words at a time, big. seam=True puts them directly under
     the facecam (the usual spot for facecam-on-top shorts); else centered-low.
-    words: (start, end, text) or (start, end, text, is_primary, ...): when speakers are known,
-    a caption never mixes speakers; the facecam streamer is primary_color, others
-    secondary_color. When both talk at once, whoever spoke second is stacked directly below
-    the first caption. Swear words are censored unless do_censor=False."""
+    lines: [(start, end, speaker, text)] from caption_lines or a .subs.txt file. Speaker W (the
+    facecam streamer) is primary_color, B secondary_color, Y yellow. When both talk at once,
+    whoever spoke second is stacked directly below the first caption. Swear words are censored
+    unless do_censor=False."""
     w, h = (1080, 1920) if vertical else (1920, 1080)
     size = 78 if vertical else 64
     row_h = int(size * 1.2)
@@ -130,14 +124,20 @@ WrapStyle: 2
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{style.format(size=size, col=_style_color(primary_color), align=align, margin=margin)}
 Style: Cap2,{style.format(size=size, col=_style_color(secondary_color), align=align, margin=margin)}
+Style: Cap3,{style.format(size=size, col=_style_color("#FFD400"), align=align, margin=margin)}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-    events = []
-    for s, e, text, sp, row in caption_lines(words, clip_start, clip_end, do_censor):
+    events, rows = [], []
+    for k, (s, e, sp, text) in enumerate(lines):
+        # other speaker still up -> whoever started second goes below
+        up = [j for j in range(k) if lines[j][2] != sp and lines[j][1] > s]
+        row = 1 - rows[up[-1]] if up else 0
+        rows.append(row)
+        text = " ".join(censor(x) if do_censor else x for x in text.split())
         text = text.upper().replace("{", "").replace("}", "")
-        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},{'Cap2' if sp else 'Cap'},,"
+        events.append(f"Dialogue: 0,{_ass_time(s)},{_ass_time(e)},{dict(W='Cap', B='Cap2', Y='Cap3')[sp]},,"
                       f"0,0,{margin + row * step},,{text}")
     path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
     return path
@@ -166,13 +166,15 @@ def layout_filter(layout: str, vertical: bool, cam=None) -> str:
 
 
 def render(src: Path, out: Path, start: float, end: float, *, vertical=True,
-           layout="facecam", cam=None, captions: Path | None = None, src_offset: float = 0.0):
+           layout="facecam", cam=None, captions: Path | None = None, src_offset: float = 0.0,
+           clean: Path | None = None):
     """
     src_offset: VOD time at which `src` begins (non-zero when src is a downloaded section).
     layout: "facecam" -> streamer cam in the top third, gameplay below (needs cam box)
             "blur"    -> full gameplay centered over a blurred, zoomed copy
             "crop"    -> center-crop to 9:16 (good for just-chatting)
     cam: facecam box as fractions of the frame (x, y, w, h)
+    clean: with captions, also write the same clip without them here (to burn a fixed text on)
     """
     ss = max(0.0, start - src_offset)
     dur = end - start
@@ -187,14 +189,20 @@ def render(src: Path, out: Path, start: float, end: float, *, vertical=True,
         "[0:v]", f"[0:v]trim=start={cut:.3f}:duration={dur:.3f},setpts=PTS-STARTPTS[src];[src]", 1)
     if captions:
         esc = str(captions).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
-        fc = fc[:-3] + f"[pre];[pre]subtitles='{esc}'[v]"
+        fc = fc[:-3] + (",split[clean]" if clean else "") + f"[pre];[pre]subtitles='{esc}'[v]"
     maps = ["-map", "[v]"]
+    second = ["-map", "[clean]"] if clean else []
     if has_audio:
-        fc += f";[0:a]atrim=start={cut:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS[aout]"
+        fc += (f";[0:a]atrim=start={cut:.3f}:duration={dur:.3f},asetpts=PTS-STARTPTS"
+               + (",asplit[aclean]" if clean else "") + "[aout]")
         maps += ["-map", "[aout]"]
+        second += ["-map", "[aclean]"] if clean else []
+    sound = ["-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"]
+    if clean:
+        second += ["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", *sound, str(clean)]
     run(["ffmpeg", "-y", "-loglevel", "error",
          "-ss", f"{coarse:.3f}", "-i", str(src),
          "-filter_complex", fc, *maps,
          "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-         "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)])
+         *sound, str(out), *second])
     return out

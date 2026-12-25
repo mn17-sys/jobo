@@ -123,6 +123,13 @@ Category nicknames work too, for example `gta`, `jc`, `val`, `cod`, `mc`.
   Change the colours with `--primary-color` / `--secondary-color` (a name or `#RRGGBB`), or
   turn this off with `--no-speakers`. Names in the stream title are used to spell names
   right; add more with `--vocab "Lacy, Ron, Clix"`.
+- **Fix a caption word:** a `--captions` run saves each clip's text as `CLIP.subs.txt` next to the clip,
+  and a copy without captions in `no_captions/`. Change the word, time or speaker letter in the text file, then
+  `python -m autoclipper.subs burn CLIP.mp4`. That writes `CLIP_captions.mp4` in the same style (then
+  `_captions_2`, ...) and never overwrites a clip. Don't rerun the whole command: that listens to everything again.
+- **Redo one clip** (say, the wrong facecam) without searching the stream again: take its `start` and `end` from
+  `highlights.json` and use `autoclipper.cut clip` above with the right `cam:x,y,w,h` (`--fps 60` for a 60 fps stream).
+- **One run at a time:** two at once share the processor, so neither batch is ready sooner.
 - **Emotes:** the streamer's top 3–4 clip-farming emotes are looked up on StreamElements
   (hearts, greetings and bot commands are skipped). Moments where chat spams them rank
   highest. Override with `--emotes LOL,GIGACHAD,KEKW`. Twitch chat downloads automatically.

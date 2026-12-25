@@ -47,7 +47,8 @@ python -m autoclipper URL --layout crop                                    # cen
 transcript and AI title/reason.
 
 Captions color the streamer on facecam white and every other voice light blue
-(`--primary-color`, `--secondary-color`, `--no-speakers`).
+(`--primary-color`, `--secondary-color`, `--no-speakers`). To fix a word, edit `CLIP.subs.txt` next to
+the clip and run `python -m autoclipper.subs burn CLIP.mp4`: about a minute, nothing is transcribed again.
 
 Tuning: `--threshold` (lower gives more clips), `--pre` / `--post` / `--max-len`,
 `--min-gap`, `--chat-delay`, `--whisper small` for faster captions.

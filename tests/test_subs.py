@@ -1,8 +1,11 @@
 """python -m pytest tests/test_subs.py (no models or network needed)"""
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
-from autoclipper import subs
+from autoclipper import render, subs
 
 
 def w(s, e, t, p=0.9):
@@ -73,3 +76,36 @@ def test_hook_newline_typo_and_banned_name(tmp_path):
     assert subs.clean_hook(r"One\NTwo", setup) == r"One\NTwo"
     with pytest.raises(SystemExit, match="write PGE"):
         subs.clean_hook(r"PGE4 did\NTHIS", setup)
+
+
+def test_one_word_fix_from_a_captions_run(tmp_path, monkeypatch):
+    """--captions keeps the text: edit one word, burn once. No model runs and no finished file changes."""
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)  # importing it would now fail
+    src, clip = tmp_path / "src.mp4", tmp_path / "01_w.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=5:d=2.5", "-f", "lavfi", "-i",
+                    "sine=d=2.5", "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True)
+    said = [(1.1, 1.4, "that", True), (1.4, 1.8, "ghetto", True), (1.8, 2, "shit", True), (1.95, 2.4, "what?", False)]
+    look = dict(vertical=True, seam=True, primary_color="white", secondary_color="softblue", do_censor=True)
+    caps, clean = subs.keep(clip, render.caption_lines(said, 1, 2.5), tmp_path / "work.ass", **look)
+    render.render(src, clip, 1, 2.5, layout="blur", captions=caps, clean=clean)
+    first, before = caps.read_text().splitlines(), clip.read_bytes()
+    assert clean.exists() and "THAT GHETTO SH*T" in first[-2]
+    assert ",Cap2," in first[-1] and ",668," in first[-2] and ",761," in first[-1]  # second voice, one row lower
+
+    txt = tmp_path / "01_w.subs.txt"
+    txt.write_text(txt.read_text().replace("ghetto", "yellow"))
+    subs.main(["burn", str(clip)])
+    fixed = (tmp_path / "01_w.ass").read_text().splitlines()
+    assert [(a, b) for a, b in zip(first, fixed) if a != b] == [(first[-2], first[-2].replace("GHETTO", "YELLOW"))]
+    done = tmp_path / "01_w_captions.mp4"
+    old = done.read_bytes()
+    subs.main(["burn", str(clip)])
+    assert (tmp_path / "01_w_captions_2.mp4").exists() and done.read_bytes() == old and clip.read_bytes() == before
+    with pytest.raises(SystemExit, match="exists"):
+        subs.main(["burn", str(clip), "-o", str(done)])
+
+    subs.keep(clip, [(0, 1, "W", "new run")], caps, **look)  # the same clip again: the edited text is put aside
+    assert "yellow" in (tmp_path / "01_w.subs_2.txt").read_text()
+    clean.unlink()
+    with pytest.raises(SystemExit, match="is gone"):
+        subs.main(["burn", str(clip)])
