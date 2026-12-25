@@ -608,14 +608,15 @@ def main(argv=None):
         name = f"{i:02d}_{fmt_ts(m.start).replace(':', '-')}_{slugify(m.title or m.kind)}.mp4"
         dst = out_dir / name
         m.file = name
-        caps = None
+        caps = clean = None
         if args.captions and id(m) in words_by_moment:
-            caps = render.write_captions(words_by_moment[id(m)][1], m.start, m.end,
-                                         work / f"cap_{i}.ass", not args.no_vertical,
-                                         seam=cam is not None,
-                                         primary_color=args.primary_color,
-                                         secondary_color=args.secondary_color,
-                                         do_censor=not args.no_censor)
+            from . import subs
+            caps, clean = subs.keep(dst, render.caption_lines(words_by_moment[id(m)][1], m.start, m.end),
+                                    work / f"cap_{i}.ass", vertical=not args.no_vertical,
+                                    seam=cam is not None,
+                                    primary_color=args.primary_color,
+                                    secondary_color=args.secondary_color,
+                                    do_censor=not args.no_censor)
         if local:
             src, offset = local, 0.0
         else:
@@ -645,7 +646,7 @@ def main(argv=None):
         log(f"rendering {name}")
         render.render(src, dst, m.start, m.end, vertical=not args.no_vertical,
                       layout=args.layout if clip_cam or args.layout != "facecam" else "blur",
-                      cam=clip_cam, captions=caps, src_offset=offset)
+                      cam=clip_cam, captions=caps, src_offset=offset, clean=clean)
         if not local:
             src.unlink(missing_ok=True)
     report = {"source": args.source, "title": title, "moments": [m.to_dict() for m in moments]}

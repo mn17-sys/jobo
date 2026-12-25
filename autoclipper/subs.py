@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import stt
-from .render import _ass_time, _style_color, censor
+from .render import _ass_time, _style_color, censor, write_captions
 
 SR = 16000
 FACE_URL = ("https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/"
@@ -479,8 +479,38 @@ HEAD = """# W = streamer (white), B = second voice (light blue), Y = third voice
 """
 
 
-def write(rows, path: Path):
-    path.write_text(HEAD + "".join(
+LOOK = "# look "  # clips from --captions: the caption style, and the copy without captions to burn on
+
+
+def free(path: Path):
+    """`path`, or path_2, path_3... : an existing file may be one you approved or edited."""
+    n, p = 2, path
+    while p.exists():
+        n, p = n + 1, path.with_stem(f"{path.stem}_{n}")
+    return p
+
+
+def look_of(path: Path):
+    line = next((x for x in path.read_text(encoding="utf-8").splitlines() if x.startswith(LOOK)), None)
+    return line and json.loads(line[len(LOOK):])
+
+
+def keep(clip: Path, lines, ass_path: Path, **look):
+    """--captions: save the caption text as CLIP.subs.txt, and make the captions from that file, so a
+    later `burn` gives the same picture except for what was edited. -> (ass file, copy without captions)"""
+    txt = clip.with_suffix(".subs.txt")
+    if txt.exists():
+        txt.rename(free(txt))
+    clean = clip.parent / "no_captions" / clip.name
+    clean.parent.mkdir(exist_ok=True)
+    # a line under 0.01 s was never visible, and the file can't hold it
+    write([[*ln, ""] for ln in lines if round(ln[1], 2) > round(ln[0], 2)], txt,
+          dict(look, clip=f"no_captions/{clip.name}"))
+    return write_captions(parse(txt), ass_path, **look), clean
+
+
+def write(rows, path: Path, look=None):
+    path.write_text(HEAD + (f"{LOOK}{json.dumps(look)}\n" if look else "") + "".join(
         f"{'~' if n[:1] == '~' else '?' if n else ' '} {s:6.2f} {e:6.2f} | {sp} | {t}{'   # ' + n.lstrip('~') if n else ''}\n"
         for s, e, sp, t, n in rows), encoding="utf-8")
 
@@ -585,13 +615,23 @@ def main(argv=None):
         print(txt.read_text(encoding="utf-8"))
         print(f"{sum(bool(r[4]) for r in rows)} of {len(rows)} lines to check -> {txt}")
         return
+    if a.out and a.out.exists():
+        sys.exit(f"{a.out} exists; pick another name")
+    out = a.out or free(a.clip.with_name(a.clip.stem + "_captions.mp4"))
     hook = clean_hook(a.hook, a.setup) if a.hook else None
-    text, shrunk = ass(parse(txt), hook, a.y, a.hook_y)
-    sub = a.clip.with_suffix(".ass")
-    sub.write_text(text, encoding="utf-8")
-    out = a.out or a.clip.with_name(a.clip.stem + "_captions.mp4")
+    sub, src, look = a.clip.with_suffix(".ass"), a.clip, look_of(txt)
+    if look:
+        if hook:
+            sys.exit(f'burn without --hook, then: python -m autoclipper hook "{out}" "{a.hook}"')
+        src, shrunk = a.clip.parent / look.pop("clip"), []
+        if not src.exists():  # CLIP itself already has captions in the picture
+            sys.exit(f"{src} is gone, so there is no copy without captions to burn on")
+        write_captions(parse(txt), sub, **look)
+    else:
+        text, shrunk = ass(parse(txt), hook, a.y, a.hook_y)
+        sub.write_text(text, encoding="utf-8")
     esc = str(sub).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(a.clip), "-vf", f"ass='{esc}'", "-c:v", "libx264",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vf", f"ass='{esc}'", "-c:v", "libx264",
                     "-crf", "18", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "copy",
                     "-movflags", "+faststart", str(out)], check=True)
     for t in shrunk:
